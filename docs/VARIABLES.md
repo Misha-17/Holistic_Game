@@ -21,6 +21,7 @@ Per player, per computer, under `research/<session_id>/`:
 | `<name>_level-<N>_mouse-and-taskload-60hz.csv` *(4)* (before: `levels/<level_run_id>_samples_60hz.csv`) | fixed time slot | exactly 60 per second |
 | `<name>_session-info.json` (before: `manifest.json`) | session | levels, file paths, join keys |
 | `questionnaires/nasa_tlx_<unix_ms>.json` | NASA-TLX answer | after the last level |
+| `<name>_level-<N>[_try-<k>]_survey.json` (01.12) | DYWA + DLR-WAT answer | after every level run |
 
 Join keys: rows `(session_id, sequence)`; voice `(capture_session_id, level_run_id)`;
 players across computers by `peer_id` (behaviour) and `actor_peer` (game actions).
@@ -210,6 +211,14 @@ Score and level: `shift_started` (`duration` 330 s), `combo`, `combo_supply`,
 - NASA-TLX (in game, after the last level or from the title screen): six raw
   subscales 0-100 in steps of 5 and `raw_tlx` (mean), with `source`,
   `last_level_number`, `departments`, `seconds_to_complete`.
+- Level survey (in game since 01.12, after every non-practice level run, for
+  players who agreed to the study): DYWA and DLR-WAT as below, in
+  `<name>_level-<N>[_try-<k>]_survey.json`. `dywa.moments[]`: `progress` (0-1),
+  `time_s` (= progress x level length), `workload` (1-5), `direction` (up/down),
+  `text` (free text; no categories). `dlr_wat.scales.<id>`: `value`, `min`, `max`,
+  `optimum`, `deviation_from_optimum` (full scales: value - 100, below 0 =
+  underload; frustration: value - 100; performance: 100 - value). No scale has a
+  mark until the player clicks it; tick marks every 10 units; no numbers shown.
 - DYWA and DLR-WAT (`study/questionnaires/index.html`, outside the game): see
   `study/README.md`. DYWA: 101-point curve over level progress on 1-5 (3 =
   optimal), raw drawing points, event annotations with time, direction and cause.

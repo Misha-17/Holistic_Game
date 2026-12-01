@@ -212,6 +212,14 @@ func begin_level(level_index: int, metadata: Dictionary = {}, level_run_id: Stri
 	_flush()
 	_write_manifest()
 
+## The file record of a level run recorded in this session (number, attempt,
+## file paths), or {} if this run was not recorded. Used to name the level
+## survey after the run's other files.
+func level_record(run_id: String) -> Dictionary:
+	for recorded: Dictionary in _levels:
+		if str(recorded.get("level_run_id", "")) == run_id: return recorded.duplicate(true)
+	return {}
+
 func end_level(reason: String = "completed", summary: Dictionary = {}, final_state: Dictionary = {}) -> void:
 	if _level.is_empty(): return
 	if enabled:

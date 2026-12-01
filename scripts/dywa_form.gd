@@ -1,310 +1,490 @@
 extends Control
 
-# DYWA (Gampe, Hamann & Carstengerdes, 2026): continuous workload curve (1..5,
-# dashed optimal at 3, light grid lines, generic example, free-text events).
+# DYWA, the workload curve (Gampe, Hamann & Carstengerdes, 2026; DLR-IB-FL-BS-2026-89,
+# GUI DOI 10.5281/zenodo.22890862), asked in the game after every level.
+# The player draws one line from the start to the end of the level: how their
+# workload went, from very low (1) over optimal (3) to very high (5). Then they
+# can mark the moments where it went up or down and say in their own words what
+# happened.
+#
+# Anja Gampe's advice (09.11 and 19.11):
+#   - no coloured band around the optimum and no other cue where to draw; light
+#     horizontal lines are fine, the optimum is only a dashed line
+#   - the time axis shows only the start and the end of the level (no minutes)
+#   - a small generic example makes it easier; it must not look like a level
+#   - moments are described in free text only (no categories to pick from)
+# main.gd draws the page title, the instructions and the buttons (screen
+# "level_survey"); this control holds the drawing area and the marked moments.
+
 signal changed
 
-const DYWA_MIN := 1.0
-const DYWA_MAX := 5.0
-const DYWA_OPT := 3.0
+const MIN_V := 1.0
+const MAX_V := 5.0
+const OPT_V := 3.0
 const CURVE_POINTS := 101
-const PLOT := Rect2(96, 14, 860, 440)
-const EXAMPLE_BOX := Rect2(984, 14, 296, 206)
+const MIN_COVERAGE := 0.9 # the line must cover 90% of the level, left to right
+const TEXT_MAX := 160
+const SIZE := Vector2(1280, 500)
+const PLOT := Rect2(120, 16, 860, 400)
+const EXAMPLE := Rect2(1016, 16, 264, 196)
+const MARKED := Rect2(1016, 236, 264, 250)
+const INK := Color("102832")
+const PANEL := Color("193944")
+const PANEL_LIGHT := Color("214956")
+const CREAM := Color("f4e9d2")
+const MUTED := Color("90afb2")
+const TEAL := Color("70d2ba")
+const GOLD := Color("efc66e")
+const CORAL := Color("f28b71")
+const GRID := Color(0.56, 0.69, 0.70, 0.22)
+# The generic example: a made-up line that does not follow any level.
+const EXAMPLE_CURVE := [[0.0, 2.2], [0.12, 2.5], [0.25, 3.3], [0.38, 3.0], [0.5, 2.6], [0.62, 3.6], [0.74, 4.2], [0.86, 3.4], [1.0, 2.9]]
+const EXAMPLE_MOMENT := 0.62
 
-var duration_s := 330.0
-var raw_points: Array = []
-var curve: Array[float] = []
-var annotations: Array[Dictionary] = []
-var annotating := false
+var mode := "draw" # "draw": drawing the line; "moments": marking moments on it
+var raw: Array = [] # [progress 0-1, workload 1-5, ms since the stroke started]
+var curve: Array = [] # CURVE_POINTS values, empty until a valid line is drawn
+var moments: Array = [] # {progress, workload, direction, text, time_s}
+var status := ""
+var font: Font
 var _drawing := false
-var _draw_start_ms := 0
-var _pending: Dictionary = {}
-var _pending_dir := "up"
-var _popup: Panel
-var _dir_up_btn: Button
-var _dir_down_btn: Button
-var _free_text: LineEdit
-var _when_label: Label
+var _stroke_started_ms := 0
+var _pending := {}
+var popup: PanelContainer
+var popup_text: LineEdit
+var popup_up: Button
+var popup_down: Button
+var popup_add: Button
+var popup_error: Label
+var _list: VBoxContainer
 
 func build() -> void:
-	position = Vector2(80, 218)
-	size = Vector2(1280, 540)
+	font = ThemeDB.fallback_font
+	position = Vector2(80, 250)
+	size = SIZE
 	z_index = 20
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	_build_list()
 	_build_popup()
-	queue_redraw()
+	clear()
 
-func _build_popup() -> void:
-	_popup = Panel.new()
-	_popup.size = Vector2(360, 178)
-	_popup.visible = false
-	_popup.z_index = 30
-	add_child(_popup)
-	_when_label = Label.new()
-	_when_label.position = Vector2(14, 10)
-	_when_label.add_theme_font_size_override("font_size", 13)
-	_when_label.add_theme_color_override("font_color", Color("90afb2"))
-	_popup.add_child(_when_label)
-	_dir_up_btn = Button.new()
-	_dir_up_btn.text = "Workload went UP"
-	_dir_up_btn.toggle_mode = true
-	_dir_up_btn.position = Vector2(14, 36)
-	_dir_up_btn.size = Vector2(160, 32)
-	_dir_up_btn.pressed.connect(func(): _set_dir("up"))
-	_popup.add_child(_dir_up_btn)
-	_dir_down_btn = Button.new()
-	_dir_down_btn.text = "Workload went DOWN"
-	_dir_down_btn.toggle_mode = true
-	_dir_down_btn.position = Vector2(184, 36)
-	_dir_down_btn.size = Vector2(162, 32)
-	_dir_down_btn.pressed.connect(func(): _set_dir("down"))
-	_popup.add_child(_dir_down_btn)
-	var ft_lbl := Label.new()
-	ft_lbl.text = "What caused this change? (in your own words)"
-	ft_lbl.position = Vector2(14, 76)
-	ft_lbl.add_theme_font_size_override("font_size", 13)
-	_popup.add_child(ft_lbl)
-	_free_text = LineEdit.new()
-	_free_text.position = Vector2(14, 98)
-	_free_text.size = Vector2(332, 32)
-	_free_text.max_length = 160
-	_free_text.placeholder_text = "Describe briefly..."
-	_popup.add_child(_free_text)
-	var save_btn := Button.new()
-	save_btn.text = "Add marker"
-	save_btn.position = Vector2(14, 138)
-	save_btn.size = Vector2(160, 30)
-	save_btn.pressed.connect(confirm_popup)
-	_popup.add_child(save_btn)
-	var cancel_btn := Button.new()
-	cancel_btn.text = "Cancel"
-	cancel_btn.position = Vector2(184, 138)
-	cancel_btn.size = Vector2(162, 30)
-	cancel_btn.pressed.connect(cancel_popup)
-	_popup.add_child(cancel_btn)
-
-func _set_dir(d: String) -> void:
-	_pending_dir = d
-	if _dir_up_btn != null: _dir_up_btn.button_pressed = (d == "up")
-	if _dir_down_btn != null: _dir_down_btn.button_pressed = (d == "down")
-
-func popup_open() -> bool:
-	return _popup != null and _popup.visible
-
-func reset(level_duration_s: float = 330.0) -> void:
-	duration_s = maxf(30.0, level_duration_s)
-	raw_points.clear()
+## Start over: no line, no moments, back to drawing.
+func clear() -> void:
+	mode = "draw"
+	raw.clear()
 	curve.clear()
-	annotations.clear()
-	annotating = false
+	moments.clear()
+	status = ""
 	_drawing = false
-	cancel_popup()
+	_close_popup()
+	_refresh_list()
 	queue_redraw()
 	changed.emit()
 
-func has_valid_curve() -> bool:
+func has_curve() -> bool:
 	return curve.size() == CURVE_POINTS
 
-func set_synthetic_stroke(points: Array) -> void:
-	raw_points = points.duplicate(true)
-	_finish_stroke()
-
-func add_free_text_event(progress: float, direction: String, text: String) -> void:
-	if not has_valid_curve(): return
-	var p := clampf(progress, 0.0, 1.0)
-	var idx := roundi(p * (CURVE_POINTS - 1))
-	annotations.append({"progress": snappedf(p, 0.001), "time_s": snappedf(p * duration_s, 0.1),
-		"workload": curve[idx], "direction": "down" if direction == "down" else "up",
-		"categories": [], "text": text.strip_edges()})
-	annotations.sort_custom(func(a, b): return float(a.progress) < float(b.progress))
+## After the line is drawn: clicks on the drawing area now mark moments.
+func begin_moments() -> void:
+	if not has_curve(): return
+	mode = "moments"
+	status = ""
 	queue_redraw()
 	changed.emit()
 
-func enter_annotation_mode() -> void:
-	if not has_valid_curve(): return
-	annotating = true
-	queue_redraw()
-	changed.emit()
+func popup_open() -> bool:
+	return popup != null and popup.visible
 
-func remove_last_annotation() -> void:
-	if not annotations.is_empty():
-		annotations.pop_back()
-		queue_redraw()
-		changed.emit()
+func close_popup() -> void:
+	_close_popup()
 
-func _to_xy(p: float, v: float) -> Vector2:
-	return Vector2(PLOT.position.x + p * PLOT.size.x, PLOT.position.y + ((DYWA_MAX - v) / (DYWA_MAX - DYWA_MIN)) * PLOT.size.y)
+## The answer as saved in the level survey file. duration_s: level length.
+func result(duration_s: float) -> Dictionary:
+	if not has_curve(): return {}
+	var total := 0.0
+	var top := MIN_V
+	var bottom := MAX_V
+	for v: float in curve:
+		total += v
+		top = maxf(top, v)
+		bottom = minf(bottom, v)
+	var mean := total / curve.size()
+	var points: Array = []
+	for i in range(curve.size()): points.append([snappedf(float(i) / (CURVE_POINTS - 1), 0.001), curve[i]])
+	var raw_out: Array = []
+	for p: Array in raw: raw_out.append([snappedf(p[0], 0.0001), snappedf(p[1], 0.001), int(p[2])])
+	var marked: Array = []
+	for m: Dictionary in moments:
+		var row := m.duplicate()
+		row["time_s"] = snappedf(float(m.progress) * duration_s, 0.1)
+		marked.append(row)
+	return {"instrument": "DYWA (Gampe, Hamann & Carstengerdes, 2026)",
+		"scale": {"min": MIN_V, "max": MAX_V, "optimal": OPT_V, "anchors": {"1": "Very low", "3": "Optimal", "5": "Very high"}},
+		"x_axis": "start and end of the level only", "label_condition": "text_only", "example_shown": "generic",
+		"level_duration_s": snappedf(duration_s, 0.1), "curve": points, "raw": raw_out, "moments": marked,
+		"summary": {"mean": snappedf(mean, 0.001), "max": snappedf(top, 0.001), "min": snappedf(bottom, 0.001),
+			"mean_deviation_from_optimal": snappedf(mean - OPT_V, 0.001), "moments": marked.size()}}
 
-func _from_pos(pos: Vector2) -> Vector2:
-	var p := clampf((pos.x - PLOT.position.x) / PLOT.size.x, 0.0, 1.0)
-	var v := clampf(DYWA_MAX - ((pos.y - PLOT.position.y) / PLOT.size.y) * (DYWA_MAX - DYWA_MIN), DYWA_MIN, DYWA_MAX)
-	return Vector2(p, v)
+# ----------------------------------------------------------------- for tests
+## Draw a line through these [progress, workload] points, as the mouse would.
+func draw_points(points: Array) -> void:
+	_start_stroke(_to_xy(float(points[0][0]), float(points[0][1])))
+	for i in range(1, points.size()):
+		var a: Array = points[i - 1]
+		var b: Array = points[i]
+		for k in range(1, 9):
+			var t := k / 8.0
+			_extend_stroke(_to_xy(lerpf(a[0], b[0], t), lerpf(a[1], b[1], t)))
+	_end_stroke()
 
+func add_moment(progress: float, direction: String, text: String) -> bool:
+	if not has_curve(): return false
+	_pending = {"progress": snappedf(clampf(progress, 0.0, 1.0), 0.001), "workload": _curve_at(progress)}
+	popup_text.text = text
+	_set_direction(direction)
+	return _add_pending()
+
+# ------------------------------------------------------------------- drawing
+func _draw() -> void:
+	draw_style_box(_box(PANEL), Rect2(PLOT.position - Vector2(8, 8), PLOT.size + Vector2(16, 16)))
+	for v in range(int(MIN_V), int(MAX_V) + 1):
+		var y := _to_xy(0.0, v).y
+		if v == int(OPT_V): _dashed(Vector2(PLOT.position.x, y), Vector2(PLOT.end.x, y), TEAL, 2.0)
+		else: draw_line(Vector2(PLOT.position.x, y), Vector2(PLOT.end.x, y), GRID, 1.0)
+	_right_text("Very high", Vector2(PLOT.position.x - 14, _to_xy(0, MAX_V).y + 6), 15, MUTED)
+	_right_text("Optimal", Vector2(PLOT.position.x - 14, _to_xy(0, OPT_V).y + 6), 15, TEAL)
+	_right_text("Very low", Vector2(PLOT.position.x - 14, _to_xy(0, MIN_V).y + 6), 15, MUTED)
+	draw_string(font, Vector2(PLOT.position.x, PLOT.end.y + 34), "Start of the level", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, MUTED)
+	_right_text("End of the level", Vector2(PLOT.end.x, PLOT.end.y + 34), 15, MUTED)
+	var line := PackedVector2Array()
+	if has_curve():
+		for i in range(curve.size()): line.append(_to_xy(float(i) / (CURVE_POINTS - 1), curve[i]))
+	else:
+		for p: Array in raw: line.append(_to_xy(p[0], p[1]))
+	if line.size() > 1: draw_polyline(line, GOLD, 4.0, true)
+	for i in range(moments.size()): _marker(moments[i], i + 1, 1.0)
+	if not _pending.is_empty(): _marker(_pending, moments.size() + 1, 0.55)
+	if status != "": draw_string(font, Vector2(PLOT.position.x, PLOT.end.y + 66), status, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, CORAL)
+	_draw_example()
+	if mode == "moments" or not moments.is_empty():
+		draw_string(font, MARKED.position + Vector2(0, 16), "MOMENTS YOU MARKED", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, TEAL)
+		if moments.is_empty(): draw_string(font, MARKED.position + Vector2(0, 44), "None yet.", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, MUTED)
+
+func _draw_example() -> void:
+	draw_style_box(_box(PANEL, Color(0.56, 0.69, 0.70, 0.35)), EXAMPLE)
+	draw_string(font, EXAMPLE.position + Vector2(14, 24), "EXAMPLE", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, TEAL)
+	var area := Rect2(EXAMPLE.position + Vector2(16, 36), Vector2(EXAMPLE.size.x - 32, 92))
+	for v in range(1, 6):
+		var y := area.end.y - (v - 1) / 4.0 * area.size.y
+		if v == 3: _dashed(Vector2(area.position.x, y), Vector2(area.end.x, y), TEAL, 1.0)
+		else: draw_line(Vector2(area.position.x, y), Vector2(area.end.x, y), GRID, 1.0)
+	var points := PackedVector2Array()
+	for i in range(41):
+		var p := i / 40.0
+		points.append(Vector2(area.position.x + p * area.size.x, area.end.y - (_example_at(p) - 1.0) / 4.0 * area.size.y))
+	draw_polyline(points, Color(GOLD, 0.8), 2.5, true)
+	var at := Vector2(area.position.x + EXAMPLE_MOMENT * area.size.x, area.end.y - (_example_at(EXAMPLE_MOMENT) - 1.0) / 4.0 * area.size.y)
+	draw_line(at + Vector2(0, -6), at + Vector2(0, -22), CORAL, 2.0)
+	draw_circle(at + Vector2(0, -28), 8, CORAL)
+	_center_text("1", at + Vector2(0, -23), 11, INK)
+	_wrap_text("Only an example: your line can look completely different. 1 = a moment you describe in your own words.", EXAMPLE.position + Vector2(14, 152), EXAMPLE.size.x - 28, 12, MUTED, 16)
+
+## A numbered pin on the line: above it with an up arrow when the workload went
+## up, below it with a down arrow when it went down.
+func _marker(m: Dictionary, number: int, alpha: float) -> void:
+	var at := _to_xy(float(m.progress), float(m.workload))
+	var up := str(m.get("direction", "up")) != "down"
+	var pin := Vector2(at.x, at.y - 40.0 if up else at.y + 40.0)
+	var color := Color(CORAL, alpha)
+	draw_circle(at, 4, color)
+	draw_line(at, pin, color, 2.0)
+	draw_circle(pin, 12, color)
+	_center_text(str(number), pin + Vector2(0, 5), 13, INK)
+	var a := pin + Vector2(20, 0)
+	var arrow := PackedVector2Array([a + Vector2(0, -7), a + Vector2(-6, 4), a + Vector2(6, 4)]) if up else PackedVector2Array([a + Vector2(0, 7), a + Vector2(-6, -4), a + Vector2(6, -4)])
+	draw_colored_polygon(arrow, color)
+
+# --------------------------------------------------------------------- input
 func _gui_input(event: InputEvent) -> void:
 	if popup_open(): return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		if event.pressed and PLOT.grow(8).has_point(event.position):
-			if annotating:
-				_open_annotation_at(event.position)
-			else:
-				_drawing = true
-				_draw_start_ms = Time.get_ticks_msec()
-				raw_points.clear()
-				curve.clear()
-				annotations.clear()
-				var pv := _from_pos(event.position)
-				raw_points.append([pv.x, pv.y, 0])
-				queue_redraw()
+		var inside := Rect2(PLOT.position - Vector2(10, 10), PLOT.size + Vector2(20, 20)).has_point(event.position)
+		if event.pressed and inside:
+			if mode == "draw": _start_stroke(event.position)
+			else: _place_moment(event.position)
 			accept_event()
 		elif not event.pressed and _drawing:
-			_finish_stroke()
+			_end_stroke()
 			accept_event()
 	elif event is InputEventMouseMotion and _drawing:
-		var pv := _from_pos(event.position)
-		raw_points.append([pv.x, pv.y, Time.get_ticks_msec() - _draw_start_ms])
-		queue_redraw()
+		_extend_stroke(event.position)
 		accept_event()
 
-func _finish_stroke() -> void:
+func _start_stroke(at: Vector2) -> void:
+	_drawing = true
+	_stroke_started_ms = Time.get_ticks_msec()
+	raw.clear()
+	curve.clear()
+	moments.clear()
+	_refresh_list()
+	status = ""
+	_extend_stroke(at)
+
+func _extend_stroke(at: Vector2) -> void:
+	if not _drawing: return
+	var value := _from_xy(at)
+	raw.append([value.x, value.y, Time.get_ticks_msec() - _stroke_started_ms])
+	queue_redraw()
+
+func _end_stroke() -> void:
 	_drawing = false
-	if raw_points.size() < 2: return
-	var min_p := 1.0
-	var max_p := 0.0
-	for pt in raw_points:
-		min_p = minf(min_p, float(pt[0]))
-		max_p = maxf(max_p, float(pt[0]))
-	if (max_p - min_p) >= 0.90:
+	if _coverage() >= MIN_COVERAGE:
 		curve = _resample()
+		status = ""
+	else:
+		curve.clear()
+		status = "Please draw across the whole level, from the start (left) to the end (right)."
 	queue_redraw()
 	changed.emit()
 
-func _resample() -> Array[float]:
-	var sorted := raw_points.duplicate()
-	sorted.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
-	var bins: Array = []
-	for _i in range(CURVE_POINTS): bins.append([])
-	for pt in sorted:
-		bins[clampi(roundi(float(pt[0]) * (CURVE_POINTS - 1)), 0, CURVE_POINTS - 1)].append(float(pt[1]))
+func _coverage() -> float:
+	if raw.is_empty(): return 0.0
+	var lo := 1.0
+	var hi := 0.0
+	for p: Array in raw:
+		lo = minf(lo, p[0])
+		hi = maxf(hi, p[0])
+	return hi - lo
+
+## Mean of the drawn points per progress bin; gaps filled by straight lines
+## between their neighbours; the ends keep the nearest drawn value.
+func _resample() -> Array:
+	var sums: Array = []
+	var counts: Array = []
+	sums.resize(CURVE_POINTS)
+	counts.resize(CURVE_POINTS)
+	sums.fill(0.0)
+	counts.fill(0)
+	for p: Array in raw:
+		var bin := roundi(float(p[0]) * (CURVE_POINTS - 1))
+		sums[bin] = float(sums[bin]) + float(p[1])
+		counts[bin] = int(counts[bin]) + 1
 	var known: Array = []
 	for i in range(CURVE_POINTS):
-		if not bins[i].is_empty():
-			var s := 0.0
-			for val in bins[i]: s += float(val)
-			known.append([i, s / bins[i].size()])
-	var out: Array[float] = []
-	if known.size() < 2: return out
+		if int(counts[i]) > 0: known.append([i, float(sums[i]) / int(counts[i])])
+	if known.size() < 2: return []
+	var out: Array = []
+	var k := 0
 	for i in range(CURVE_POINTS):
-		var lo: Array = known[0]
-		var hi: Array = known[known.size() - 1]
-		for k in known:
-			if int(k[0]) <= i: lo = k
-			if int(k[0]) >= i:
-				hi = k
-				break
-		var val := float(lo[1]) if int(hi[0]) == int(lo[0]) else float(lo[1]) + (float(hi[1]) - float(lo[1])) * float(i - int(lo[0])) / float(int(hi[0]) - int(lo[0]))
-		out.append(snappedf(val, 0.001))
+		while k < known.size() - 2 and int(known[k + 1][0]) < i: k += 1
+		var lo: Array = known[k]
+		var hi: Array = known[k + 1]
+		var v: float
+		if i <= int(lo[0]): v = float(lo[1])
+		elif i >= int(hi[0]): v = float(hi[1])
+		else: v = lerpf(float(lo[1]), float(hi[1]), float(i - int(lo[0])) / float(int(hi[0]) - int(lo[0])))
+		out.append(snappedf(v, 0.001))
 	return out
 
-func _open_annotation_at(pos: Vector2) -> void:
-	if not has_valid_curve(): return
-	var pv := _from_pos(pos)
-	var idx := roundi(pv.x * (CURVE_POINTS - 1))
-	_pending = {"progress": snappedf(pv.x, 0.001), "workload": curve[idx]}
-	_set_dir("up" if curve[idx] >= curve[maxi(0, idx - 4)] else "down")
-	_free_text.text = ""
-	var secs := roundi(pv.x * duration_s)
-	_when_label.text = "At %d:%02d into the level" % [secs / 60, secs % 60]
-	_popup.position = Vector2(clampf(pos.x - 180.0, PLOT.position.x, PLOT.end.x - _popup.size.x), clampf(pos.y + 12.0, PLOT.position.y, PLOT.end.y - _popup.size.y))
-	_popup.visible = true
-	_free_text.grab_focus()
+func _place_moment(at: Vector2) -> void:
+	var progress := clampf((at.x - PLOT.position.x) / PLOT.size.x, 0.0, 1.0)
+	_pending = {"progress": snappedf(progress, 0.001), "workload": _curve_at(progress)}
+	var i := roundi(progress * (CURVE_POINTS - 1))
+	var before: float = curve[maxi(0, i - 4)]
+	_set_direction("up" if float(curve[i]) >= before else "down")
+	popup_text.text = ""
+	popup_error.text = ""
+	popup.visible = true
+	popup.reset_size()
+	var x := clampf(at.x - popup.size.x / 2.0, 0.0, size.x - popup.size.x)
+	var y := clampf(at.y + 24.0, 0.0, size.y - popup.size.y)
+	if at.y + 24.0 + popup.size.y > size.y: y = maxf(0.0, at.y - 24.0 - popup.size.y)
+	popup.position = Vector2(x, y)
+	popup_text.grab_focus()
+	queue_redraw()
 
-func confirm_popup() -> void:
-	if _pending.is_empty(): return
-	add_free_text_event(float(_pending.progress), _pending_dir, _free_text.text)
-	cancel_popup()
+func _add_pending() -> bool:
+	if _pending.is_empty(): return false
+	var text := popup_text.text.replace("\n", " ").replace("\t", " ").strip_edges().left(TEXT_MAX)
+	if text.is_empty():
+		popup_error.text = "Please describe what happened."
+		return false
+	var moment := _pending.duplicate()
+	moment["direction"] = "up" if popup_up.button_pressed else "down"
+	moment["text"] = text
+	moments.append(moment)
+	moments.sort_custom(func(a, b): return float(a.progress) < float(b.progress))
+	_close_popup()
+	_refresh_list()
+	changed.emit()
+	return true
 
-func cancel_popup() -> void:
+func _close_popup() -> void:
 	_pending = {}
-	if _free_text != null and _free_text.has_focus(): _free_text.release_focus()
-	if _popup != null: _popup.visible = false
+	if popup != null: popup.visible = false
+	queue_redraw()
 
-func answers() -> Dictionary:
-	if not has_valid_curve(): return {}
-	var sum_v := 0.0
-	var min_v := 99.0
-	var max_v := -99.0
-	var pairs: Array = []
-	for i in range(CURVE_POINTS):
-		var v := curve[i]
-		sum_v += v
-		min_v = minf(min_v, v)
-		max_v = maxf(max_v, v)
-		pairs.append([snappedf(float(i) / (CURVE_POINTS - 1), 0.001), v])
-	var mean_v := sum_v / CURVE_POINTS
-	var raw_clean: Array = []
-	for pt in raw_points:
-		raw_clean.append([snappedf(float(pt[0]), 0.0001), snappedf(float(pt[1]), 0.001), int(pt[2])])
-	return {
-		"instrument": "DYWA (Gampe, Hamann & Carstengerdes, 2026)",
-		"scale": {"min": 1, "max": 5, "optimal": 3, "anchors": {"1": "Very low", "3": "Optimal", "5": "Very high"}},
-		"task_duration_s": duration_s,
-		"curve": pairs,
-		"raw": raw_clean,
-		"annotations": annotations.duplicate(true),
-		"summary": {"mean": snappedf(mean_v, 0.001), "max": max_v, "min": min_v, "mean_deviation_from_optimal": snappedf(mean_v - DYWA_OPT, 0.001), "events": annotations.size()},
-		"completed_unix_ms": int(Time.get_unix_time_from_system() * 1000.0)
-	}
+func _set_direction(direction: String) -> void:
+	popup_up.set_pressed_no_signal(direction != "down")
+	popup_down.set_pressed_no_signal(direction == "down")
 
-func _draw() -> void:
-	var font := ThemeDB.fallback_font
-	draw_rect(PLOT, Color("10252b"), true)
-	draw_rect(PLOT, Color("355966"), false, 1.5)
-	for v in [1, 2, 3, 4, 5]:
-		var y := _to_xy(0.0, float(v)).y
-		if v == 3: draw_dashed_line(Vector2(PLOT.position.x, y), Vector2(PLOT.end.x, y), Color("70d2ba"), 2.0, 7.0)
-		else: draw_line(Vector2(PLOT.position.x, y), Vector2(PLOT.end.x, y), Color(1, 1, 1, 0.12), 1.0)
-	var y_labels := {5: "Very high", 3: "Optimal", 1: "Very low"}
-	for v in [5, 3, 1]:
-		var y := _to_xy(0.0, float(v)).y
-		draw_string(font, Vector2(0, y + 5), y_labels[v], HORIZONTAL_ALIGNMENT_RIGHT, PLOT.position.x - 12, 13, Color("70d2ba") if v == 3 else Color("90afb2"))
-	var s := 0.0
-	while s <= duration_s + 0.01:
-		var x := _to_xy(s / duration_s, DYWA_MIN).x
-		draw_line(Vector2(x, PLOT.end.y), Vector2(x, PLOT.end.y + 6), Color("5d7d82"), 1.0)
-		draw_string(font, Vector2(x - 20, PLOT.end.y + 22), "%d:%02d" % [int(s) / 60, int(round(s)) % 60], HORIZONTAL_ALIGNMENT_CENTER, 40, 12, Color("90afb2"))
-		s += 60.0
-	draw_string(font, Vector2(PLOT.position.x, PLOT.end.y + 42), "Start", HORIZONTAL_ALIGNMENT_LEFT, 80, 12, Color("90afb2"))
-	draw_string(font, Vector2(PLOT.end.x - 80, PLOT.end.y + 42), "End", HORIZONTAL_ALIGNMENT_RIGHT, 80, 12, Color("90afb2"))
-	var pts := PackedVector2Array()
-	if has_valid_curve():
-		for i in range(CURVE_POINTS): pts.append(_to_xy(float(i) / (CURVE_POINTS - 1), curve[i]))
-	else:
-		for pt in raw_points: pts.append(_to_xy(float(pt[0]), float(pt[1])))
-	if pts.size() > 1: draw_polyline(pts, Color("5cc3cf"), 3.0, true)
-	for i in range(annotations.size()):
-		var a: Dictionary = annotations[i]
-		var xy := _to_xy(float(a.progress), float(a.workload))
-		var up := str(a.direction) != "down"
-		var tail := xy.y - 42.0 if up else xy.y + 42.0
-		draw_line(Vector2(xy.x, tail), Vector2(xy.x, xy.y - 6.0 if up else xy.y + 6.0), Color("f08a6c"), 2.0)
-		draw_circle(Vector2(xy.x, tail), 10.0, Color("f08a6c"))
-		draw_string(font, Vector2(xy.x - 10, tail + 4), str(i + 1), HORIZONTAL_ALIGNMENT_CENTER, 20, 12, Color.WHITE)
-	draw_rect(EXAMPLE_BOX, Color("10252b"), true)
-	draw_rect(EXAMPLE_BOX, Color("355966"), false, 1.0)
-	draw_string(font, EXAMPLE_BOX.position + Vector2(12, 22), "GENERIC EXAMPLE (HOW TO DRAW)", HORIZONTAL_ALIGNMENT_LEFT, 272, 11, Color("70d2ba"))
-	var mini := Rect2(EXAMPLE_BOX.position + Vector2(12, 34), Vector2(EXAMPLE_BOX.size.x - 24, 96))
-	draw_rect(mini, Color("0b1a1f"), true)
-	draw_dashed_line(Vector2(mini.position.x, mini.get_center().y), Vector2(mini.end.x, mini.get_center().y), Color("70d2ba"), 1.0, 4.0)
-	var ex := PackedVector2Array([mini.position + Vector2(0, 68), mini.position + Vector2(mini.size.x * 0.25, 52), mini.position + Vector2(mini.size.x * 0.52, 22), mini.position + Vector2(mini.size.x * 0.78, 48), mini.position + Vector2(mini.size.x, 42)])
-	draw_polyline(ex, Color("5cc3cf"), 2.0, true)
-	draw_circle(ex[2] + Vector2(0, -12), 5.0, Color("f08a6c"))
-	draw_string(font, EXAMPLE_BOX.position + Vector2(12, 150), "1. Draw 1 line from Start to End.", HORIZONTAL_ALIGNMENT_LEFT, 272, 12, Color("f4e9d2"))
-	draw_string(font, EXAMPLE_BOX.position + Vector2(12, 168), "2. Click NEXT, then click moments on", HORIZONTAL_ALIGNMENT_LEFT, 272, 12, Color("90afb2"))
-	draw_string(font, EXAMPLE_BOX.position + Vector2(12, 186), "   your line to explain changes.", HORIZONTAL_ALIGNMENT_LEFT, 272, 12, Color("90afb2"))
-	var ay := EXAMPLE_BOX.end.y + 24.0
-	draw_string(font, Vector2(EXAMPLE_BOX.position.x, ay), "MARKED EVENTS (%d)" % annotations.size(), HORIZONTAL_ALIGNMENT_LEFT, 290, 12, Color("70d2ba"))
-	for i in range(maxi(0, annotations.size() - 6), annotations.size()):
-		ay += 22.0
-		var a: Dictionary = annotations[i]
-		var secs := roundi(float(a.time_s))
-		draw_string(font, Vector2(EXAMPLE_BOX.position.x, ay), ("%d. %d:%02d (%s) %s" % [i + 1, secs / 60, secs % 60, str(a.direction).to_upper(), str(a.text)]).left(40), HORIZONTAL_ALIGNMENT_LEFT, 296, 12, Color("f4e9d2"))
+# ------------------------------------------------------------------ controls
+func _build_popup() -> void:
+	popup = PanelContainer.new()
+	popup.add_theme_stylebox_override("panel", _box(INK, TEAL, 14))
+	popup.custom_minimum_size = Vector2(380, 0)
+	popup.visible = false
+	add_child(popup)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 10)
+	popup.add_child(column)
+	column.add_child(_label("What happened here?", 17, CREAM))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	column.add_child(row)
+	row.add_child(_label("My workload", 14, MUTED))
+	var group := ButtonGroup.new()
+	popup_up = _button("went up")
+	popup_up.toggle_mode = true
+	popup_up.button_group = group
+	row.add_child(popup_up)
+	popup_down = _button("went down")
+	popup_down.toggle_mode = true
+	popup_down.button_group = group
+	row.add_child(popup_down)
+	column.add_child(_label("In your own words", 14, MUTED))
+	popup_text = LineEdit.new()
+	popup_text.max_length = TEXT_MAX
+	popup_text.custom_minimum_size = Vector2(350, 36)
+	popup_text.text_submitted.connect(func(_t: String): _add_pending())
+	column.add_child(popup_text)
+	popup_error = _label("", 13, CORAL)
+	column.add_child(popup_error)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 10)
+	column.add_child(actions)
+	popup_add = _button("ADD")
+	popup_add.pressed.connect(func(): _add_pending())
+	actions.add_child(popup_add)
+	var cancel := _button("CANCEL")
+	cancel.pressed.connect(_close_popup)
+	actions.add_child(cancel)
+
+func _build_list() -> void:
+	var scroll := ScrollContainer.new()
+	scroll.position = MARKED.position + Vector2(0, 28)
+	scroll.size = MARKED.size - Vector2(0, 28)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(scroll)
+	_list = VBoxContainer.new()
+	_list.custom_minimum_size.x = MARKED.size.x - 12
+	_list.add_theme_constant_override("separation", 6)
+	scroll.add_child(_list)
+
+func _refresh_list() -> void:
+	if _list == null: return
+	for child in _list.get_children(): child.queue_free()
+	for i in range(moments.size()):
+		var m: Dictionary = moments[i]
+		var row := HBoxContainer.new()
+		var text := _label("%d. %s: %s" % [i + 1, "up" if m.direction == "up" else "down", m.text], 13, CREAM)
+		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		text.custom_minimum_size.x = MARKED.size.x - 56
+		row.add_child(text)
+		var remove := _button("X")
+		remove.tooltip_text = "Remove this moment"
+		remove.pressed.connect(_remove_moment.bind(i))
+		row.add_child(remove)
+		_list.add_child(row)
+
+func _remove_moment(index: int) -> void:
+	if index < 0 or index >= moments.size(): return
+	moments.remove_at(index)
+	_refresh_list()
+	queue_redraw()
+	changed.emit()
+
+# ------------------------------------------------------------------- helpers
+func _to_xy(progress: float, value: float) -> Vector2:
+	return Vector2(PLOT.position.x + progress * PLOT.size.x, PLOT.position.y + (MAX_V - value) / (MAX_V - MIN_V) * PLOT.size.y)
+
+func _from_xy(at: Vector2) -> Vector2:
+	var progress := clampf((at.x - PLOT.position.x) / PLOT.size.x, 0.0, 1.0)
+	var value := clampf(MAX_V - (at.y - PLOT.position.y) / PLOT.size.y * (MAX_V - MIN_V), MIN_V, MAX_V)
+	return Vector2(progress, value)
+
+func _curve_at(progress: float) -> float:
+	if not has_curve(): return OPT_V
+	return float(curve[roundi(clampf(progress, 0.0, 1.0) * (CURVE_POINTS - 1))])
+
+func _example_at(p: float) -> float:
+	for i in range(1, EXAMPLE_CURVE.size()):
+		var a: Array = EXAMPLE_CURVE[i - 1]
+		var b: Array = EXAMPLE_CURVE[i]
+		if p <= float(b[0]): return lerpf(float(a[1]), float(b[1]), (p - float(a[0])) / (float(b[0]) - float(a[0])))
+	return float(EXAMPLE_CURVE[-1][1])
+
+func _dashed(from: Vector2, to: Vector2, color: Color, width: float) -> void:
+	var length := from.distance_to(to)
+	var step := 10.0
+	var d := 0.0
+	while d < length:
+		draw_line(from.lerp(to, d / length), from.lerp(to, minf(d + 6.0, length) / length), color, width)
+		d += step
+
+func _right_text(text: String, at: Vector2, font_size: int, color: Color) -> void:
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	draw_string(font, at - Vector2(width, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+
+func _center_text(text: String, at: Vector2, font_size: int, color: Color) -> void:
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	draw_string(font, at - Vector2(width / 2.0, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+
+func _wrap_text(text: String, at: Vector2, width: float, font_size: int, color: Color, line_height: float) -> void:
+	var line := ""
+	var y := at.y
+	for word in text.split(" "):
+		if font.get_string_size(line + word, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > width and line != "":
+			draw_string(font, Vector2(at.x, y), line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+			line = ""
+			y += line_height
+		line += word + " "
+	draw_string(font, Vector2(at.x, y), line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+
+func _box(color: Color, border: Color = Color.TRANSPARENT, margin: float = 0.0) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = color
+	box.set_corner_radius_all(8)
+	if border.a > 0.0:
+		box.border_color = border
+		box.set_border_width_all(1)
+	if margin > 0.0: box.set_content_margin_all(margin)
+	return box
+
+func _label(text: String, font_size: int, color: Color) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	return label
+
+## Buttons in the game's colours; a pressed toggle ("went up") is filled teal.
+func _button(text: String) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.focus_mode = Control.FOCUS_ALL
+	button.add_theme_font_size_override("font_size", 14)
+	var normal := _box(PANEL_LIGHT, Color.TRANSPARENT, 8.0)
+	var hover := _box(PANEL_LIGHT.lightened(0.12), Color(CREAM, 0.35), 8.0)
+	var pressed := _box(TEAL, Color.TRANSPARENT, 8.0)
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", pressed)
+	button.add_theme_stylebox_override("hover_pressed", pressed)
+	button.add_theme_stylebox_override("focus", _box(Color.TRANSPARENT, Color(CREAM, 0.5), 8.0))
+	button.add_theme_color_override("font_color", CREAM)
+	button.add_theme_color_override("font_hover_color", CREAM)
+	button.add_theme_color_override("font_pressed_color", INK)
+	button.add_theme_color_override("font_hover_pressed_color", INK)
+	return button

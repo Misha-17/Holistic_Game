@@ -11,6 +11,7 @@ extends RefCounted
 #     Andrei_all-levels_events.jsonl            every event of the session
 #     Andrei_level-3_events.jsonl               one level (retries: _try-2, ...)
 #     Andrei_level-3_mouse-and-taskload-60hz.csv
+#     Andrei_level-3_survey.json                DYWA + DLR-WAT after that level
 #     Andrei_nasa-tlx.json                      survey answers
 #     Andrei_voice/Andrei_voice.wav             this player's microphone
 #
@@ -90,6 +91,9 @@ static func write_readme(folder: String, player_label: String) -> void:
 		"%s_level-<N>_mouse-and-taskload-60hz.csv" % p,
 		"    60 rows per second for that level: cursor position, what is under the",
 		"    cursor, frame rate, and how many calls need this player's department.",
+		"%s_level-<N>_survey.json" % p,
+		"    Survey after that level: the workload curve (DYWA) and the DLR-WAT",
+		"    scales (also written when the player skipped it, with \"skipped\": true).",
 		"%s_nasa-tlx.json" % p,
 		"    NASA-TLX survey answers (only if the player filled it in).",
 		"%s_voice/" % p,

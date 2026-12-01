@@ -19,6 +19,7 @@ research/<date>_<time>_<name>/                     e.g. 2026-11-07_19-30_Andrei 
   <name>_level-<N>_events.jsonl                    (was levels/<level_run_id>_events.jsonl)
   <name>_level-<N>_try-<k>_events.jsonl            second and later tries of a level in one session
   <name>_level-<N>_mouse-and-taskload-60hz.csv     (was levels/<level_run_id>_samples_60hz.csv, schema 4)
+  <name>_level-<N>[_try-<k>]_survey.json          DYWA + DLR-WAT after that level run (01.12)
   <name>_nasa-tlx.json                             (was questionnaires/nasa_tlx_<unix_ms>.json; more: _2, _3)
   <name>_voice/                                    (was research/voice/team_<session_id>_<id>/)
     <name>_voice.wav, <name>_voice.jsonl, session.json, timeline.jsonl, listen.html
@@ -123,6 +124,26 @@ NASA-TLX (raw, six subscales 0-100 in steps of 5, `raw_tlx` = mean) is saved as
 `research/<session>/questionnaires/nasa_tlx_<unix_ms>.json` with `source`
 (`after_last_level`, `title_button`, or `leaving_session` when the player chose YES on leaving from the results screen, 04.11), `last_level_number`, `last_level_won`,
 `departments` and `seconds_to_complete`.
+
+Level survey (01.12, after Anja Gampe's feedback of 19.11): after every
+non-practice level run (won, lost and every try) a player who agreed to the
+study fills in the DYWA workload curve and the DLR-WAT in the game. It is saved
+as `<name>_level-<N>[_try-<k>]_survey.json` next to that run's other files
+(schema `beacon-bay-level-survey-v1`): `level_run_id`, `level_number`,
+`level_attempt`, `level_won`, `level_duration_s`, player and departments,
+`skipped` / `skipped_at_step` (a skipped survey still writes a file), `dywa`
+(101-point curve on 1-5 with 3 = optimal, raw drawing points with ms, moments
+with `progress`, `time_s`, `direction` and free `text`, summary), `dlr_wat`
+(eight scales with `value`, range, optimum and signed `deviation_from_optimum`;
+`language` en/de) and `seconds` per part. The NASA-TLX after Level 6 comes after
+this survey. In co-op a guest still answering is not pulled into the next level;
+the next level cannot start until everyone has finished the survey and the briefing.
+
+Level order (01.12): `level_order` = `{"order": 1-6, "level_numbers": [1, 2, ...,
+6]}` in each level's `level_started` metadata and in the level survey, on the
+computer of whoever picks the next level (solo player, LAN host or session
+leader); `null` in teammates' files. Orders: 1 = 3-4-5, 2 = 3-5-4, 3 = 4-3-5,
+4 = 4-5-3, 5 = 5-3-4, 6 = 5-4-3 for Levels 3-5.
 
 ## Additions 01.11 (schema 4, build 0.9.2)
 

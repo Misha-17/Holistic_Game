@@ -2,6 +2,19 @@
 
 A cooperative pixel-art rescue game for one to four players. Fire, Medical, Engineering and Police each have four crews in every level; calls need several departments working together.
 
+## Level survey after every level (01.12)
+
+Anja Gampe (DLR, 19.11): comparing the game's load with the felt load needs ratings per level, not one per session. So the DYWA workload curve and the DLR-WAT are now part of the game.
+
+- **When:** on the results screen of every level run except the practice level (won, lost and every try), 2.5 s after the stars, for players who agreed to the study. **SKIP THE SURVEY** is always there; a skipped survey still writes a file marked `"skipped": true`.
+- **Part 1, DYWA:** the player draws one line from the start to the end of the level (very low / optimal / very high), then clicks on it to mark moments where their workload went up or down and says in their own words what happened. As Anja advised: no coloured band (the optimum is a dashed line, light grid lines only), the time axis shows only start and end, a small generic example curve, free text only (no categories).
+- **Part 2, DLR-WAT:** the eight official scales on two pages, English or German (button at the top right). Tick marks are shown, but no scale has a mark until the player clicks it, and no numbers are shown.
+- **Saved as** `<name>_level-<N>[_try-<k>]_survey.json` next to that level's events and 60 Hz files (see docs/research-data.md).
+- **After Level 6** the NASA-TLX still opens, after the level survey.
+- **Co-op:** a teammate still answering is not pulled into the next level. The next level's briefing waits for them, and the level cannot start until everyone has finished the survey and pressed ready.
+- **Level order** (Anja, 19.11): Levels 3-5 can be played in all 6 orders (fully balanced: use each order once in every 6 groups); Levels 1-2 always come first and Level 6 last. Whoever starts the levels (solo player, host or session leader) picks the order in the lobby or in Settings > Research; NEXT SHIFT then follows it. The order is kept between launches and saved as `level_order` in every level's `level_started` metadata and in the level survey (teammates' files carry `null`).
+- **Study information screen:** the "Placeholder text" note at the bottom is removed. The bracketed parts in the study text itself ([university / research group], [researcher name, email], ...) still need the approved details in `scripts/study_info.gd`.
+
 ## Playtest 07.11 update (0.9.4, network protocol 15)
 
 - **Every player stores their own study files again**, on their own computer, and sends them to the researcher after playing. The 2.11 relay to the session leader is removed: in the playtest the data reached the leader too slowly ("Study data waiting for the session leader: 24.5 MB") and a survey never arrived. Each computer saves the game events plus its own player's input, 60 Hz samples, survey answers and **only its own microphone** (teammates' voices are not saved a second time). The server stores nothing. **OPEN MY STUDY FILES** in Settings → Research opens the folder.
@@ -221,6 +234,7 @@ godot --headless --path . --script tests/test_call_card_close.gd
 godot --headless --path . --script tests/test_capture_continuity.gd
 godot --headless --path . --script tests/test_mic_check.gd
 godot --headless --path . --script tests/test_nasa_tlx.gd
+godot --headless --path . --script tests/test_level_survey.gd
 godot --headless --path . --script tests/test_sample_stream.gd
 godot --headless --path . --script tests/test_pc_check.gd
 godot --headless --path . --script tests/test_reconnect_roles.gd

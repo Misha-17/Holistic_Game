@@ -63,20 +63,22 @@ canvas#dywa { width: 100%; height: 420px; display: block; border-radius: 8px; ba
 .popover { position: absolute; z-index: 5; width: min(360px, 92%); background: var(--panel); border: 1px solid var(--line);
   border-radius: 10px; padding: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.18); }
 /* DLR-WAT */
-.item { padding: 16px 0; border-top: 1px solid var(--line); }
+.item { padding: 14px 0 6px; border-top: 1px solid var(--line); }
 .item:first-of-type { border-top: 0; }
-.item .q { font-weight: 600; margin-bottom: 2px; }
-.item .hint { font-size: 14px; color: var(--ink2); margin-bottom: 10px; }
-.scale { position: relative; height: 54px; touch-action: none; cursor: pointer; }
-.scale .track { position: absolute; left: 0; right: 0; top: 20px; height: 6px; border-radius: 3px; background: var(--line); }
-.scale .tick { position: absolute; top: 14px; height: 18px; width: 1px; background: var(--muted); opacity: .65; }
-.scale .opt { position: absolute; top: 8px; height: 30px; width: 2px; background: var(--accent); }
-.scale .thumb { position: absolute; top: 11px; width: 24px; height: 24px; margin-left: -12px; border-radius: 50%;
+.item .q { margin-bottom: 2px; }
+.item .q b { font-weight: 600; }
+.item .hint { font-size: 14px; color: var(--ink2); margin-bottom: 6px; }
+.wat-box { border: 1px solid var(--ink2); border-radius: 6px; padding: 10px 14px; margin: 14px 0 6px; text-align: center; font-size: 15px; }
+.scale { position: relative; height: 82px; margin: 0 9%; touch-action: none; cursor: pointer; }
+.scale .line { position: absolute; top: 24px; height: 2px; background: var(--ink2); }
+.scale .anchor { position: absolute; top: 44px; transform: translateX(-50%); width: 30%; font-size: 13px; line-height: 1.3; color: var(--ink2); text-align: center; }
+.scale .thumb { position: absolute; top: 13px; width: 24px; height: 24px; margin-left: -12px; border-radius: 50%;
   background: var(--accent); border: 3px solid var(--panel); box-shadow: 0 0 0 1px var(--accent); }
-.scale .ends { position: absolute; left: 0; right: 0; top: 34px; display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
-.scale .mid { position: absolute; top: 34px; transform: translateX(-50%); font-size: 13px; color: var(--accent); white-space: nowrap; }
 .scale:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
 .unset .thumb { display: none; }
+details.items { margin-top: 12px; font-size: 15px; }
+details.items summary { cursor: pointer; color: var(--ink2); }
+details.items .grid { margin-top: 8px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px 16px; }
 table.saved { width: 100%; border-collapse: collapse; font-size: 14px; }
 table.saved th, table.saved td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--line); }
 @media (max-width: 560px) { canvas#dywa { height: 320px; } .panel { padding: 14px; } }
@@ -107,11 +109,26 @@ table.saved th, table.saved td { text-align: left; padding: 6px 8px; border-top:
       <label class="field">Level length (seconds)<input type="number" id="duration" min="30" max="1200" step="1" value="330"></label>
       <label class="field">Capture session ID (optional)<input type="text" id="session" autocomplete="off" placeholder="session_..."></label>
       <label class="field">Level run ID (optional)<input type="text" id="runid" autocomplete="off" placeholder="level5_..."></label>
+      <label class="field">Group (team) number<input type="number" id="group" min="1" step="1"></label>
+      <label class="field">DYWA event labels
+        <select id="label-mode">
+          <option value="text_only" selected>Free text only (default since 19.11)</option>
+          <option value="by_group">By group: odd = categories + free text, even = free text only</option>
+          <option value="categories_and_text">Categories + free text</option>
+        </select>
+      </label>
+      <label class="field">DLR-WAT language
+        <select id="wat-lang"><option value="en">English (official, 2023)</option><option value="de">Deutsch (Original, 2018)</option></select>
+      </label>
     </div>
     <div class="row" style="margin-top:14px">
       <label class="check"><input type="checkbox" id="use-dywa" checked> DYWA (workload curve)</label>
-      <label class="check"><input type="checkbox" id="use-wat" checked> DLR-WAT (eight scales)</label>
+      <label class="check"><input type="checkbox" id="use-wat" checked> DLR-WAT</label>
     </div>
+    <details class="items" id="wat-pick">
+      <summary>DLR-WAT scales to ask in this level (all eight by default)</summary>
+      <div class="grid" id="wat-pick-list"></div>
+    </details>
     <p class="error" id="setup-error" role="alert"></p>
     <div class="row"><button class="primary" id="start">Start</button></div>
   </section>
@@ -119,15 +136,7 @@ table.saved th, table.saved td { text-align: left; padding: 6px 8px; border-top:
   <!-- DYWA -->
   <section class="panel hidden" id="s-dywa">
     <h2>How did your workload change during the level?</h2>
-    <p id="dywa-instr-1">Draw one line from left to right that shows your mental workload over the whole level. Left is the start of the level, right is the end. The dashed middle line is your optimal workload; light lines mark Very low and Very high. There are no right or wrong answers; draw what you experienced.</p>
-    <div class="note" style="display:flex;gap:12px;align-items:center;margin-bottom:10px;padding:8px 12px;border:1px solid var(--line);border-radius:8px">
-      <svg width="130" height="44" viewBox="0 0 130 44" aria-hidden="true" style="flex:none;border-radius:4px;background:var(--bg)">
-        <line x1="4" y1="22" x2="126" y2="22" stroke="currentColor" stroke-dasharray="4 3" opacity="0.5"/>
-        <polyline fill="none" stroke="var(--curve)" stroke-width="2" points="4,32 34,24 68,10 98,25 126,20"/>
-        <circle cx="68" cy="6" r="3" fill="var(--mark)"/>
-      </svg>
-      <span><strong>Generic example:</strong> draw one continuous line from Start to End, then click <em>Next: mark events</em> to note moments where your workload changed.</span>
-    </div>
+    <p id="dywa-instr-1">Draw one line from left to right that shows your mental workload over the whole level. Left is the start of the level, right is the end. The middle line is your optimal workload. There are no right or wrong answers; draw what you experienced.</p>
     <div class="dywa-wrap" id="dywa-wrap">
       <canvas id="dywa" aria-label="Workload curve drawing area" role="img"></canvas>
     </div>
@@ -144,23 +153,22 @@ table.saved th, table.saved td { text-align: left; padding: 6px 8px; border-top:
       </div>
     </div>
     <div class="popover hidden" id="popover" role="dialog" aria-label="Describe this moment">
-      <div class="note" id="pop-when"></div>
+      <div class="note" id="pop-when">What happened here?</div>
       <div class="row" style="margin:6px 0"><span class="note">Workload</span>
         <button class="chip" data-dir="up" aria-pressed="false">went up</button>
         <button class="chip" data-dir="down" aria-pressed="false">went down</button>
       </div>
-      <label class="field">What caused this change? (in your own words)<input type="text" id="pop-text" maxlength="160"></label>
+      <div class="chips" id="pop-cats"></div>
+      <label class="field"><span id="pop-text-label">In your own words (optional)</span><input type="text" id="pop-text" maxlength="160"></label>
+      <p class="error" id="pop-error" role="alert"></p>
       <div class="row" style="margin-top:10px"><button class="primary" id="pop-save">Add</button><button id="pop-cancel">Cancel</button></div>
     </div>
   </section>
 
   <!-- DLR-WAT -->
   <section class="panel hidden" id="s-wat">
-    <div class="row" style="justify-content:space-between">
-      <h2 id="wat-heading">How was your workload in this level?</h2>
-      <button type="button" id="wat-lang-btn">Language: EN / DE</button>
-    </div>
-    <p id="wat-instr">For each scale, click or tap where your experience was. Tick marks divide each scale evenly into smaller units; the middle mark is your personal optimum (left = underload, right = overload).</p>
+    <h2>Workload Assessment Technique (DLR-WAT)</h2>
+    <div class="wat-box" id="wat-instruction"></div>
     <div id="wat-items"></div>
     <p class="error" id="wat-error" role="alert"></p>
     <div class="row"><button class="primary" id="wat-done">Done</button></div>
@@ -179,7 +187,7 @@ table.saved th, table.saved td { text-align: left; padding: 6px 8px; border-top:
   <section class="panel" id="s-saved">
     <h2>Saved on this computer</h2>
     <p class="note">Responses stay in this browser until you export them. Export after each session and keep the file with the game's research folder.</p>
-    <table class="saved"><thead><tr><th>Participant</th><th>Department</th><th>Level</th><th>Saved (UTC)</th><th>Parts</th></tr></thead><tbody id="saved-body"></tbody></table>
+    <table class="saved"><thead><tr><th>Participant</th><th>Group</th><th>Department</th><th>Level</th><th>Saved (UTC)</th><th>Parts</th></tr></thead><tbody id="saved-body"></tbody></table>
     <div class="row" style="margin-top:12px">
       <button id="export-json">Export all (JSON)</button>
       <button id="export-csv">Export all (CSV, one row per response)</button>
@@ -200,20 +208,94 @@ const DYWA_CATEGORIES = [
   "Road blocked or flooded", "Storm, blackout or weather", "Coordinating with teammates", "No free crew",
   "Mistake or denied action", "Quiet: nothing to do", "Things calmed down"
 ];
-// DLR-WAT: eight scales (Brandenburger, Dressler & Grippenkoven; Grippenkoven & Brandenburger 2018).
-// 0-200 with 100 = personal optimum; frustration 100-200 (100 = none); task accomplishment 0-100 (100 = full).
-let watLang = "en";
+// DLR-WAT, official wording and anchors:
+//   English: Brandenburger, Dressler & Grippenkoven (2023), DLR-WAT - Official English Version.
+//   German: Grippenkoven, Rodd & Brandenburger (2018), AAET, Anhang 1.
+// Scales run 0-200 with the personal optimum at 100 (first six); frustration 100-200 (100 = not
+// frustrated, optimal); performance 0-100 (100 = very good, optimal). No numbers and no tick marks
+// are shown: ticks act as a "norm" that answers cluster around (Anja Gampe, 09.11), so the
+// participant marks a plain line with the anchor texts only. The instruction sentence about the
+// tick marks is left out for the same reason.
+// Temporal demand, English: the official English anchors ("Too little time" ... "Too much time")
+// put the underload end on the right. As advised (09.11), this item uses the English translation
+// of the German form instead: underload / optimal / overload, like the items before it.
+// q = [text, underlined key phrase, text] (the form underlines the key phrase).
+const WAT_TEXT = {
+  en: {
+    instrument: "DLR-WAT, official English version (Brandenburger, Dressler & Grippenkoven, 2023)",
+    instruction: "Please assess your workload due to the current task regarding the following criteria. The center of each scale represents your personal workload optimum. You can place your mark anywhere on the horizontal line of the scale.",
+    one_direction: "Next, please rate your frustration and performance during the task.<br>Please note: A deviation of your personal optimum is only possible in one direction for the following scales.",
+    done: "Done", missing: "Please answer: "
+  },
+  de: {
+    instrument: "DLR-WAT, deutsche Originalversion (Grippenkoven, Rodd & Brandenburger, 2018)",
+    instruction: "Bitte beurteilen Sie Ihre Beanspruchung infolge der aktuellen Aufgabe anhand der folgenden Kriterien. Die jeweilige Mitte der Dimensionen stellt eine für Sie persönlich optimale Beanspruchung dar. Sie können Ihre Markierung überall auf dem horizontalen Strich der Skala vornehmen.",
+    one_direction: "Bitte beurteilen Sie im Folgenden sowohl Ihre Frustration als auch Ihre Aufgabenbewältigung während der aktuellen Aufgabe.<br>Abweichungen von Ihrem Optimum sind bei den folgenden Skalen nur in eine Richtung möglich.",
+    done: "Fertig", missing: "Bitte noch beantworten: "
+  }
+};
 const WAT_ITEMS = [
-  {id: "information_intake", q: "Information intake", hint: "Watching the map, the calls, your crews and listening to your team.", left: "Underload", mid: "Optimal", right: "Overload", de: {q: "Informationsaufnahme", hint: "Karte, Einsätze und Teams im Blick behalten und zuhören.", left: "Unterbeansprucht", mid: "Optimal", right: "Überbeansprucht"}, min: 0, max: 200, mental: true},
-  {id: "knowledge_retrieval", q: "Knowledge retrieval", hint: "Remembering the rules, which crew fits which call, routes and what teammates said.", left: "Underload", mid: "Optimal", right: "Overload", de: {q: "Wissensabruf", hint: "Regeln, passende Einheiten, Routen und Absprachen erinnern.", left: "Unterbeansprucht", mid: "Optimal", right: "Überbeansprucht"}, min: 0, max: 200, mental: true},
-  {id: "decision_making", q: "Decision making", hint: "Choosing which call to handle and which crew to send.", left: "Underload", mid: "Optimal", right: "Overload", de: {q: "Entscheidungsfindung", hint: "Entscheiden, welcher Einsatz Vorrang hat und welche Einheit fährt.", left: "Unterbeansprucht", mid: "Optimal", right: "Überbeansprucht"}, min: 0, max: 200, mental: true},
-  {id: "motor_physical", q: "Motor and physical demand", hint: "Moving the mouse, clicking and using the keyboard.", left: "Underload", mid: "Optimal", right: "Overload", de: {q: "Motorische Beanspruchung", hint: "Mausbewegungen, Klicks und Tastatureingaben.", left: "Unterbeansprucht", mid: "Optimal", right: "Überbeansprucht"}, min: 0, max: 200},
-  {id: "temporal", q: "Temporal demand", hint: "How much time pressure you experienced for your tasks.", left: "Underload", mid: "Optimal", right: "Overload", de: {q: "Zeitliche Beanspruchung", hint: "Wie viel Zeitdruck Sie bei Ihren Aufgaben erlebt haben.", left: "unterbeansprucht", mid: "optimal", right: "überbeansprucht"}, min: 0, max: 200},
-  {id: "effort", q: "Effort", hint: "How hard you had to work to accomplish the task.", left: "Too little", mid: "Optimal", right: "Too much", de: {q: "Anstrengung", hint: "Wie sehr Sie sich anstrengen mussten, um die Aufgabe zu bewältigen.", left: "Zu wenig", mid: "Optimal", right: "Zu viel"}, min: 0, max: 200},
-  {id: "frustration", q: "Frustration", hint: "How irritated, stressed or annoyed you felt.", left: "No frustration", mid: "", right: "Maximal frustration", de: {q: "Frustration", hint: "Wie gereizt, gestresst oder verärgert Sie waren.", left: "Keine Frustration", mid: "", right: "Maximale Frustration"}, min: 100, max: 200},
-  {id: "task_accomplishment", q: "Task accomplishment", hint: "How well you accomplished the task.", left: "Not at all", mid: "", right: "Completely", de: {q: "Aufgabenerfüllung", hint: "Wie gut Sie Ihre Aufgaben erfüllt haben.", left: "Gar nicht", mid: "", right: "Vollständig"}, min: 0, max: 100}
+  {id: "information_acquisition", kind: "full", mental: true,
+   en: {name: "Information acquisition", q: ["How much workload did you experience due to the ", "search for and perception of external information", " during the task?"],
+        hint: "(Was your workload regarding information sampling in the range of underload, in an optimal range or in the range of overload?)",
+        anchors: ["Extreme underload", "Optimal workload", "Extreme overload"]},
+   de: {name: "Informationsaufnahme", q: ["Wie sehr waren Sie während der Gesamtaufgabe durch Informationssuche- und Aufnahme beansprucht?"],
+        hint: "(Lag die Beanspruchung in Bezug auf die Informationsaufnahme für Sie im Bereich der Unterbeanspruchung, in einem optimalen Bereich oder im Bereich der Überbeanspruchung?)",
+        anchors: ["Sehr stark unterbeansprucht", "Optimal", "Sehr stark überbeansprucht"]}},
+  {id: "knowledge_retrieval", kind: "full", mental: true,
+   en: {name: "Knowledge retrieval", q: ["How much workload did you experience due to the ", "retrieval of relevant knowledge", " from memory during the task?"],
+        hint: "(Was your workload regarding knowledge retrieval in the range of underload, in an optimal range or in the range of overload?)",
+        anchors: ["Extreme underload", "Optimal workload", "Extreme overload"]},
+   de: {name: "Wissensabruf", q: ["Wie sehr waren Sie durch den Abruf von relevantem Wissen während der Bearbeitung der Gesamtaufgabe beansprucht?"],
+        hint: "(Lag die Beanspruchung in Bezug auf den Wissensabruf für Sie im Bereich der Unterbeanspruchung, in einem optimalen Bereich oder im Bereich der Überbeanspruchung?)",
+        anchors: ["Sehr stark unterbeansprucht", "Optimal", "Sehr stark überbeansprucht"]}},
+  {id: "decision_making", kind: "full", mental: true,
+   en: {name: "Decision making", q: ["How much workload did you experience due to ", "decision making and response selection", " during the task?"],
+        hint: "(Was your workload regarding decision making in the range of underload, in an optimal range or in the range of overload?)",
+        anchors: ["Extreme underload", "Optimal workload", "Extreme overload"]},
+   de: {name: "Entscheidungsfindung", q: ["Wie sehr wurden Sie durch Entscheidungsfindung und Handlungsauswahl während der Gesamtaufgabe beansprucht?"],
+        hint: "(Lag die Beanspruchung durch Entscheidungsfindung und Handlungsauswahl für Sie im Bereich der Unterbeanspruchung, in einem optimalen Bereich oder im Bereich der Überbeanspruchung?)",
+        anchors: ["Sehr stark unterbeansprucht", "Optimal", "Sehr stark überbeansprucht"]}},
+  {id: "motor_physical", kind: "full",
+   en: {name: "Motor and physical demand", q: ["How much workload did you experience due to necessary ", "motor skills and physical strain", " during the task?"],
+        hint: "(Was your motor and physical workload in the range of underload, in an optimal range or in the range of overload?)",
+        anchors: ["Extreme underload", "Optimal workload", "Extreme overload"]},
+   de: {name: "Motorische und körperliche Beanspruchung", q: ["Wie sehr waren Sie durch die Gesamtaufgabe motorisch und körperlich beansprucht?"],
+        hint: "(Lag die motorische und körperliche Beanspruchung für Sie im Bereich der Unterbeanspruchung, in einem optimalen Bereich oder im Bereich der Überbeanspruchung?)",
+        anchors: ["Sehr stark unterbeansprucht", "Optimal", "Sehr stark überbeansprucht"]}},
+  {id: "temporal_demand", kind: "full",
+   en: {name: "Temporal demand", q: ["How much workload did you experience due to the ", "temporal demand", " during the task?"],
+        hint: "(Was your temporal workload in the range of underload, in an optimal range or in the range of overload?)",
+        anchors: ["Extreme underload", "Optimal workload", "Extreme overload"]},
+   de: {name: "Zeitliche Beanspruchung", q: ["Wie sehr haben Sie sich durch die Gesamtaufgabe unter Zeitdruck gefühlt?"],
+        hint: "(Lag die zeitliche Beanspruchung für Sie im Bereich der Unterbeanspruchung, in einem optimalen Bereich oder im Bereich der Überbeanspruchung?)",
+        anchors: ["Sehr stark unterbeansprucht", "Optimal", "Sehr stark überbeansprucht"]}},
+  {id: "effort", kind: "full",
+   en: {name: "Effort", q: ["How much ", "effort", " did you have to invest (mentally and physically) to perform in the overall task?"],
+        hint: "(Did you feel the effort you had to put in was too little, optimal, or too much?)",
+        anchors: ["Too little effort", "Optimal", "Too much effort"]},
+   de: {name: "Anstrengung", q: ["Wie sehr mussten Sie sich anstrengen (geistig und körperlich) um Ihre Leistung in der Gesamtaufgabe zu erbringen?"],
+        hint: "(Haben Sie die Anstrengung, die Sie erbringen mussten, als zu wenig, optimal oder zu viel empfunden?)",
+        anchors: ["Zu wenig", "Optimal", "Zu viel"]}},
+  {id: "frustration", kind: "upper",
+   en: {name: "Frustration", q: ["How ", "frustrated", " did you feel while working on the task?"],
+        hint: "(Please indicate the level of your frustration on the scale from “not frustrated (optimal)” to “extremely frustrated”.)",
+        anchors: ["Not frustrated (optimal)", "Extremely frustrated"]},
+   de: {name: "Frustration", q: ["Wie frustriert fühlten Sie sich während der Bearbeitung der Gesamtaufgabe?"],
+        hint: "(Geben Sie das Ausmaß Ihrer Frustration auf der Skala von „nicht frustriert“ bis „sehr stark frustriert“ an.)",
+        anchors: ["Nicht frustriert (Optimal)", "Sehr stark frustriert"]}},
+  {id: "performance", kind: "lower",
+   en: {name: "Performance", q: ["How would you rate your ", "performance", " in the overall task?"],
+        hint: "(Please indicate your performance on the scale from “very poor” to “very good (optimal)”.)",
+        anchors: ["Very poor", "Very good (optimal)"]},
+   de: {name: "Aufgabenbewältigung", q: ["Wie beurteilen Sie Ihre Leistung in der Bewältigung der Gesamtaufgabe?"],
+        hint: "(Geben Sie Ihre Leistung auf der Skala von „sehr schlecht“ bis „sehr gut“ an.)",
+        anchors: ["Sehr schlecht", "Sehr gut (optimal)"]}}
 ];
+// Value range and where the line sits across the full width (0-1), per kind.
+const WAT_KIND = {full: {min: 0, max: 200, from: 0, to: 1}, upper: {min: 100, max: 200, from: 0.5, to: 1}, lower: {min: 0, max: 100, from: 0, to: 0.5}};
 const STORE_KEY = "beaconbay.questionnaires.v1";
+const SCHEMA = "beacon-bay-questionnaire-v2";
 
 // ---------------------------------------------------------------- state
 let setup = null;
@@ -230,7 +312,7 @@ function show(id) {
   for (const s of ["s-setup", "s-dywa", "s-wat", "s-save"]) $(s).classList.toggle("hidden", s !== id);
   // The list of saved responses is for the researcher; participants don't see it while answering.
   $("s-saved").classList.toggle("hidden", id === "s-dywa" || id === "s-wat");
-  const labels = {"s-setup": "Setup", "s-dywa": "Workload curve", "s-wat": "Eight scales", "s-save": "Saved"};
+  const labels = {"s-setup": "Setup", "s-dywa": "Workload curve", "s-wat": "DLR-WAT", "s-save": "Saved"};
   $("steps").innerHTML = ["s-setup", ...plan, "s-save"].map(s => `<span class="step ${s === id ? "on" : ""}">${labels[s]}</span>`).join("");
   window.scrollTo({top: 0});
 }
@@ -248,12 +330,19 @@ $("start").addEventListener("click", () => {
   if (!role) problems.push("department");
   if (!(duration >= 30)) problems.push("level length");
   if (!flow.length) problems.push("at least one questionnaire");
+  const group = $("group").value.trim() === "" ? null : Number($("group").value);
+  const mode = $("label-mode").value;
+  if ($("use-dywa").checked && mode === "by_group" && !(group >= 1)) problems.push("group number (it decides the DYWA label condition)");
+  const items = WAT_ITEMS.filter(it => $("pick-" + it.id).checked).map(it => it.id);
+  if ($("use-wat").checked && !items.length) problems.push("at least one DLR-WAT scale");
   plan = flow.slice();
   if (problems.length) { $("setup-error").textContent = "Missing: " + problems.join(", ") + "."; return; }
   $("setup-error").textContent = "";
-  setup = {participant, role, level: Number($("level").value), duration, session: $("session").value.trim(), runid: $("runid").value.trim()};
+  const labelCondition = mode === "by_group" ? (group % 2 === 1 ? "categories_and_text" : "text_only") : mode;
+  setup = {participant, role, level: Number($("level").value), duration, session: $("session").value.trim(), runid: $("runid").value.trim(),
+    group, labelCondition, lang: $("wat-lang").value, items};
   response = {
-    schema: "beacon-bay-questionnaire-v1", participant_id: participant, role, level_number: setup.level,
+    schema: SCHEMA, participant_id: participant, role, level_number: setup.level, group,
     capture_session_id: setup.session || null, level_run_id: setup.runid || null,
     started_utc: new Date().toISOString(), started_unix_ms: Date.now()
   };
@@ -292,7 +381,6 @@ function resize() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   render();
 }
-function fmt(s) { const m = Math.floor(s / 60), r = Math.round(s % 60); return `${m}:${String(r).padStart(2, "0")}`; }
 
 function render() {
   if (!setup) return;
@@ -300,7 +388,8 @@ function render() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   ctx.clearRect(0, 0, w, h);
   ctx.font = "13px system-ui, -apple-system, Segoe UI, sans-serif";
-  // optimal dashed line and light horizontal grid (no shaded band)
+  // grid and the optimum as a dashed line. No coloured band around the optimum: a band acts as
+  // a "norm" that biases the drawing (Anja Gampe, 09.11).
   const [, yOpt] = toXY(0, DYWA_OPT);
   ctx.strokeStyle = css("--line"); ctx.lineWidth = 1;
   for (let v = DYWA_MIN; v <= DYWA_MAX; v++) { const [, y] = toXY(0, v); ctx.beginPath(); ctx.moveTo(r.x, y); ctx.lineTo(r.x + r.w, y); ctx.stroke(); }
@@ -309,10 +398,11 @@ function render() {
   ctx.fillStyle = css("--ink2"); ctx.textAlign = "right"; ctx.textBaseline = "middle";
   const yl = {5: "Very high", 3: "Optimal", 1: "Very low"};
   for (const v of [5, 3, 1]) { const [, y] = toXY(0, v); ctx.fillText(yl[v], r.x - 10, y); }
-  // x ticks: every minute of the level
-  ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillStyle = css("--muted");
-  for (let s = 0; s <= setup.duration + 0.01; s += 60) { const [x] = toXY(s / setup.duration, DYWA_MIN); ctx.fillText(fmt(s), x, r.y + r.h + 8); }
-  ctx.textAlign = "left"; ctx.fillText("Start", r.x, r.y + r.h + 24); ctx.textAlign = "right"; ctx.fillText("End", r.x + r.w, r.y + r.h + 24);
+  // x axis: only the start and the end of the level. DYWA marks no minutes or phases, because
+  // people cannot recall when something happened in minutes from the start (Anja, 06.11).
+  ctx.textBaseline = "top"; ctx.fillStyle = css("--ink2");
+  ctx.textAlign = "left"; ctx.fillText("Start of the level", r.x, r.y + r.h + 10);
+  ctx.textAlign = "right"; ctx.fillText("End of the level", r.x + r.w, r.y + r.h + 10);
   // curve
   const pts = curve ? curve.map((v, i) => [i / (CURVE_POINTS - 1), v]) : raw.map(p => [p[0], p[1]]);
   if (pts.length > 1) {
@@ -393,7 +483,13 @@ $("dywa-to-events").addEventListener("click", () => {
   canvas.style.cursor = "pointer";
 });
 
-function buildChips() { /* Pilot mode: free-text only per Anja */ }
+function buildChips() {
+  const textOnly = setup.labelCondition === "text_only";
+  $("pop-cats").innerHTML = textOnly ? "" : DYWA_CATEGORIES.map(c => `<button class="chip" data-cat="${c}" aria-pressed="false">${c}</button>`).join("");
+  $("pop-cats").classList.toggle("hidden", textOnly);
+  $("pop-text-label").textContent = textOnly ? "What happened? In your own words" : "In your own words (optional)";
+  $("pop-error").textContent = "";
+}
 document.addEventListener("click", (ev) => {
   const chip = ev.target.closest(".chip");
   if (!chip || !$("popover").contains(chip)) return;
@@ -401,7 +497,9 @@ document.addEventListener("click", (ev) => {
   const pressed = chip.getAttribute("aria-pressed") === "true";
   if (chip.dataset.dir) $("popover").querySelectorAll(group).forEach(c => c.setAttribute("aria-pressed", "false"));
   chip.setAttribute("aria-pressed", pressed ? "false" : "true");
+  $("pop-error").textContent = "";
 });
+$("pop-text").addEventListener("input", () => { $("pop-error").textContent = ""; });
 
 function placeAnnotation(ev) {
   const [p] = fromEvent(ev);
@@ -412,7 +510,6 @@ function placeAnnotation(ev) {
   buildChips();
   $("popover").querySelectorAll("[data-dir]").forEach(c => c.setAttribute("aria-pressed", c.dataset.dir === guess ? "true" : "false"));
   $("pop-text").value = "";
-  $("pop-when").textContent = `At ${fmt(p * setup.duration)} into the level`;
   const wrap = $("dywa-wrap").getBoundingClientRect(), b = canvas.getBoundingClientRect();
   const pop = $("popover");
   pop.classList.remove("hidden");
@@ -426,9 +523,14 @@ $("pop-cancel").addEventListener("click", closePopover);
 $("pop-save").addEventListener("click", () => {
   if (!pending) return;
   const dir = [...$("popover").querySelectorAll("[data-dir]")].find(c => c.getAttribute("aria-pressed") === "true");
-  const cats = [];
+  const cats = [...$("popover").querySelectorAll("[data-cat]")].filter(c => c.getAttribute("aria-pressed") === "true").map(c => c.dataset.cat);
+  const text = $("pop-text").value.trim();
+  if (!text && !cats.length) {
+    $("pop-error").textContent = setup.labelCondition === "text_only" ? "Please describe what happened." : "Please pick a cause or describe what happened.";
+    return;
+  }
   annotations.push({...pending, time_s: Math.round(pending.progress * setup.duration * 10) / 10,
-    direction: dir ? dir.dataset.dir : null, categories: cats, text: $("pop-text").value.trim()});
+    direction: dir ? dir.dataset.dir : null, categories: cats, text});
   annotations.sort((a, b) => a.progress - b.progress);
   closePopover(); renderAnnotList(); render();
 });
@@ -436,7 +538,7 @@ document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closePop
 
 function renderAnnotList() {
   $("annot-list").innerHTML = annotations.map((a, i) =>
-    `<li><span class="t">${i + 1}. ${fmt(a.time_s)}</span><span>${a.direction === "down" ? "Down" : (a.direction === "up" ? "Up" : "")}${a.categories.length ? ": " + a.categories.join(", ") : ""}${a.text ? " - " + escapeHtml(a.text) : ""}</span>` +
+    `<li><span class="t">${i + 1}.</span><span>${a.direction === "down" ? "Down" : (a.direction === "up" ? "Up" : "")}${a.categories.length ? ": " + a.categories.join(", ") : ""}${a.text ? " - " + escapeHtml(a.text) : ""}</span>` +
     `<button data-remove="${i}" aria-label="Remove event ${i + 1}" style="margin-left:auto;padding:2px 10px">Remove</button></li>`).join("");
 }
 $("annot-list").addEventListener("click", (ev) => {
@@ -457,6 +559,8 @@ $("dywa-done").addEventListener("click", () => {
   const mean = curve.reduce((s, v) => s + v, 0) / curve.length;
   response.dywa = {
     instrument: "DYWA (Gampe, Hamann & Carstengerdes, 2026)", scale: {min: DYWA_MIN, max: DYWA_MAX, optimal: DYWA_OPT, anchors: {"1": "Very low", "3": "Optimal", "5": "Very high"}},
+    label_condition: setup.labelCondition, categories_offered: setup.labelCondition === "text_only" ? [] : DYWA_CATEGORIES,
+    x_axis: "start and end of the level only",
     task_duration_s: setup.duration, curve: curve.map((v, i) => [Math.round(i / (CURVE_POINTS - 1) * 1000) / 1000, v]),
     raw: raw.map(p => [Math.round(p[0] * 10000) / 10000, Math.round(p[1] * 1000) / 1000, p[2]]),
     annotations, summary: {mean: round3(mean), max: Math.max(...curve), min: Math.min(...curve),
@@ -469,67 +573,75 @@ function round3(v) { return Math.round(v * 1000) / 1000; }
 
 // ---------------------------------------------------------------- DLR-WAT
 const watValues = {};
-function renderWatItems() {
-  $("wat-heading").textContent = watLang === "de" ? "Wie war Ihre Beanspruchung in diesem Level?" : "How was your workload in this level?";
-  $("wat-instr").textContent = watLang === "de"
-    ? "Klicken Sie auf jeder unterteilten Skala dorthin, wo Ihr Erleben lag. Die Teilstriche unterteilen die Skala gleichmäßig; die Mitte ist Ihr persönliches Optimum."
-    : "For each scale, click or tap where your experience was. Tick marks divide each scale evenly into smaller units; the middle mark is your personal optimum (left = underload, right = overload).";
-  $("wat-items").innerHTML = WAT_ITEMS.map(it => {
-    const c = watLang === "de" ? it.de : it;
-    const optimum = it.min === 0 && it.max === 200;
-    const divs = (it.max - it.min) === 200 ? 20 : 10;
-    const ticks = Array.from({length: divs + 1}, (_, t) => `<div class="tick" style="left:${t / divs * 100}%"></div>`).join("");
-    const val = watValues[it.id];
-    const unset = val === undefined ? "unset" : "";
-    const leftPct = val === undefined ? 50 : ((val - it.min) / (it.max - it.min) * 100);
-    return `<div class="item"><div class="q">${c.q}</div><div class="hint">${c.hint}</div>
-      <div class="scale ${unset}" id="sc-${it.id}" tabindex="0" role="slider" aria-label="${c.q}" aria-valuemin="${it.min}" aria-valuemax="${it.max}" aria-valuetext="${val ?? "not answered"}">
-        <div class="track"></div>${ticks}${optimum ? `<div class="opt" style="left:50%"></div><div class="mid" style="left:50%">${c.mid}</div>` : ""}
-        <div class="thumb" style="left:${leftPct}%"></div>
-        <div class="ends"><span>${c.left}</span><span>${c.right}</span></div>
-      </div></div>`;
-  }).join("");
-  for (const it of WAT_ITEMS) bindScale(it);
+function scaleHtml(it, t) {
+  const k = WAT_KIND[it.kind];
+  const pos = (f) => (k.from + f * (k.to - k.from)) * 100;
+  const at = t.anchors.length === 3 ? [0, 0.5, 1] : [0, 1];
+  const anchors = t.anchors.map((a, i) => `<div class="anchor" style="left:${pos(at[i])}%">${a}</div>`).join("");
+  return `<div class="scale unset" id="sc-${it.id}" tabindex="0" role="slider" aria-label="${t.name}"
+      aria-valuemin="${k.min}" aria-valuemax="${k.max}" aria-valuetext="not answered">
+      <div class="line" style="left:${pos(0)}%;width:${pos(1) - pos(0)}%"></div>${anchors}<div class="thumb"></div></div>`;
 }
-$("wat-lang-btn").addEventListener("click", () => { watLang = watLang === "en" ? "de" : "en"; renderWatItems(); });
 function startWat() {
   for (const k in watValues) delete watValues[k];
-  renderWatItems();
+  const T = WAT_TEXT[setup.lang];
+  $("wat-instruction").textContent = T.instruction;
+  $("wat-done").textContent = T.done;
+  const asked = WAT_ITEMS.filter(it => setup.items.includes(it.id));
+  let html = "", boxed = false;
+  for (const it of asked) {
+    const t = it[setup.lang];
+    if (it.kind !== "full" && !boxed) { html += `<div class="wat-box">${T.one_direction}</div>`; boxed = true; }
+    const q = t.q.map((part, i) => i % 2 === 1 ? `<u>${part}</u>` : part).join("");
+    html += `<div class="item"><div class="q"><b><u>${t.name}:</u></b> ${q}</div><div class="hint">${t.hint}</div>${scaleHtml(it, t)}</div>`;
+  }
+  $("wat-items").innerHTML = html;
+  for (const it of asked) bindScale(it);
   show("s-wat");
 }
 function bindScale(it) {
-  const el = $("sc-" + it.id);
+  const el = $("sc-" + it.id), k = WAT_KIND[it.kind];
   const set = (value) => {
-    value = Math.round(Math.min(it.max, Math.max(it.min, value)));
+    value = Math.round(Math.min(k.max, Math.max(k.min, value)));
     watValues[it.id] = value;
     el.classList.remove("unset");
-    el.querySelector(".thumb").style.left = ((value - it.min) / (it.max - it.min) * 100) + "%";
+    el.querySelector(".thumb").style.left = ((k.from + (value - k.min) / (k.max - k.min) * (k.to - k.from)) * 100) + "%";
     el.setAttribute("aria-valuenow", value);
     el.setAttribute("aria-valuetext", String(value));
   };
-  const fromPointer = (ev) => { const b = el.getBoundingClientRect(); set(it.min + (ev.clientX - b.left) / b.width * (it.max - it.min)); };
+  // The pointer maps onto the drawn line only; clicks beside a half scale snap to its nearest end.
+  const fromPointer = (ev) => {
+    const b = el.getBoundingClientRect(), f = (ev.clientX - b.left) / b.width;
+    set(k.min + (f - k.from) / (k.to - k.from) * (k.max - k.min));
+  };
   let dragging = false;
   el.addEventListener("pointerdown", (ev) => { dragging = true; el.setPointerCapture(ev.pointerId); fromPointer(ev); });
   el.addEventListener("pointermove", (ev) => { if (dragging) fromPointer(ev); });
   el.addEventListener("pointerup", () => { dragging = false; });
   el.addEventListener("keydown", (ev) => {
-    const cur = watValues[it.id] ?? (it.min + it.max) / 2, step = ev.shiftKey ? 10 : 2;
+    const cur = watValues[it.id] ?? (k.min + k.max) / 2, step = ev.shiftKey ? 10 : 2;
     if (ev.key === "ArrowLeft" || ev.key === "ArrowDown") { set(cur - step); ev.preventDefault(); }
     if (ev.key === "ArrowRight" || ev.key === "ArrowUp") { set(cur + step); ev.preventDefault(); }
   });
 }
 $("wat-done").addEventListener("click", () => {
-  const missing = WAT_ITEMS.filter(it => watValues[it.id] === undefined);
-  if (missing.length) { $("wat-error").textContent = "Please answer: " + missing.map(it => it.q).join(", ") + "."; return; }
+  const T = WAT_TEXT[setup.lang];
+  const asked = WAT_ITEMS.filter(it => setup.items.includes(it.id));
+  const missing = asked.filter(it => watValues[it.id] === undefined);
+  if (missing.length) { $("wat-error").textContent = T.missing + missing.map(it => it[setup.lang].name).join(", ") + "."; return; }
   $("wat-error").textContent = "";
-  const mental = WAT_ITEMS.filter(it => it.mental).map(it => watValues[it.id]);
-  const all = WAT_ITEMS.map(it => watValues[it.id]);
+  const mentalItems = WAT_ITEMS.filter(it => it.mental);
+  const mentalAsked = mentalItems.every(it => setup.items.includes(it.id));
+  const values = asked.map(it => watValues[it.id]);
   response.dlr_wat = {
-    instrument: "DLR-WAT", scale: "0-200, 100 = personal optimum; frustration 100-200; task accomplishment 0-100",
-    items: Object.fromEntries(WAT_ITEMS.map(it => [it.id, watValues[it.id]])),
-    deviation_from_optimum: Object.fromEntries(WAT_ITEMS.filter(it => it.min === 0 && it.max === 200).map(it => [it.id, watValues[it.id] - 100])),
-    mental_workload_mean: round3(mental.reduce((s, v) => s + v, 0) / mental.length),
-    overall_mean: round3(all.reduce((s, v) => s + v, 0) / all.length),
+    instrument: T.instrument, language: setup.lang, items_asked: setup.items,
+    scale: "0-200, 100 = personal optimum (first six scales); frustration 100-200 (100 = not frustrated, optimal); performance 0-100 (100 = very good, optimal)",
+    items: Object.fromEntries(asked.map(it => [it.id, watValues[it.id]])),
+    // Deviation from the optimum (100) on every scale: below 0 = underload or poorer performance, above 0 = overload or frustration.
+    deviation_from_optimum: Object.fromEntries(asked.map(it => [it.id, watValues[it.id] - 100])),
+    // Mean of information acquisition, knowledge retrieval and decision making = mental workload (only when all three were asked).
+    mental_workload_mean: mentalAsked ? round3(mentalItems.reduce((s, it) => s + watValues[it.id], 0) / mentalItems.length) : null,
+    mean_of_asked: round3(values.reduce((s, v) => s + v, 0) / values.length),
     completed_unix_ms: Date.now()
   };
   next();
@@ -562,19 +674,19 @@ $("next-level").addEventListener("click", () => {
 });
 $("export-json").addEventListener("click", () => {
   const list = loadSaved();
-  download(`questionnaires_all_${Date.now()}.json`, JSON.stringify({schema: "beacon-bay-questionnaire-v1", exported_utc: new Date().toISOString(), responses: list}, null, 2), "application/json");
+  download(`questionnaires_all_${Date.now()}.json`, JSON.stringify({schema: SCHEMA, exported_utc: new Date().toISOString(), responses: list}, null, 2), "application/json");
 });
 $("export-csv").addEventListener("click", () => {
   const list = loadSaved();
-  const cols = ["participant_id", "role", "level_number", "capture_session_id", "level_run_id", "completed_utc", "completed_unix_ms",
-    ...WAT_ITEMS.map(it => "wat_" + it.id), "wat_mental_mean", "wat_overall_mean",
-    "dywa_mean", "dywa_max", "dywa_min", "dywa_mean_dev_optimal", "dywa_events", ...Array.from({length: 11}, (_, i) => `dywa_p${i * 10}`)];
+  const cols = ["participant_id", "role", "level_number", "group", "capture_session_id", "level_run_id", "completed_utc", "completed_unix_ms",
+    "wat_language", ...WAT_ITEMS.map(it => "wat_" + it.id), "wat_mental_mean", "wat_mean_of_asked",
+    "dywa_label_condition", "dywa_mean", "dywa_max", "dywa_min", "dywa_mean_dev_optimal", "dywa_events", ...Array.from({length: 11}, (_, i) => `dywa_p${i * 10}`)];
   const rows = list.map(r => {
     const w = r.dlr_wat || {}, d = r.dywa || {};
     const at = (p) => d.curve ? d.curve[Math.round(p / 100 * (CURVE_POINTS - 1))][1] : "";
-    return [r.participant_id, r.role, r.level_number, r.capture_session_id || "", r.level_run_id || "", r.completed_utc, r.completed_unix_ms,
-      ...WAT_ITEMS.map(it => w.items ? w.items[it.id] : ""), w.mental_workload_mean ?? "", w.overall_mean ?? "",
-      d.summary ? d.summary.mean : "", d.summary ? d.summary.max : "", d.summary ? d.summary.min : "", d.summary ? d.summary.mean_deviation_from_optimal : "",
+    return [r.participant_id, r.role, r.level_number, r.group ?? "", r.capture_session_id || "", r.level_run_id || "", r.completed_utc, r.completed_unix_ms,
+      w.language || "", ...WAT_ITEMS.map(it => w.items && w.items[it.id] !== undefined ? w.items[it.id] : ""), w.mental_workload_mean ?? "", w.mean_of_asked ?? "",
+      d.label_condition || "", d.summary ? d.summary.mean : "", d.summary ? d.summary.max : "", d.summary ? d.summary.min : "", d.summary ? d.summary.mean_deviation_from_optimal : "",
       d.summary ? d.summary.events : "", ...Array.from({length: 11}, (_, i) => at(i * 10))];
   });
   const esc = (v) => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
@@ -588,10 +700,11 @@ $("clear-saved").addEventListener("click", () => {
 function renderSaved() {
   const list = loadSaved();
   $("saved-body").innerHTML = list.length ? list.slice().reverse().map(r =>
-    `<tr><td>${escapeHtml(r.participant_id)}</td><td>${r.role}</td><td>${r.level_number}</td><td>${(r.completed_utc || "").replace("T", " ").slice(0, 19)}</td><td>${[r.dywa ? "DYWA" : "", r.dlr_wat ? "DLR-WAT" : ""].filter(Boolean).join(" + ")}</td></tr>`).join("")
-    : `<tr><td colspan="5" class="note">Nothing saved yet.</td></tr>`;
+    `<tr><td>${escapeHtml(r.participant_id)}</td><td>${r.group ?? ""}</td><td>${r.role}</td><td>${r.level_number}</td><td>${(r.completed_utc || "").replace("T", " ").slice(0, 19)}</td><td>${[r.dywa ? "DYWA" : "", r.dlr_wat ? "DLR-WAT" : ""].filter(Boolean).join(" + ")}</td></tr>`).join("")
+    : `<tr><td colspan="6" class="note">Nothing saved yet.</td></tr>`;
 }
 window.addEventListener("resize", () => { if (!$("s-dywa").classList.contains("hidden")) resize(); });
+$("wat-pick-list").innerHTML = WAT_ITEMS.map(it => `<label class="check"><input type="checkbox" id="pick-${it.id}" checked> ${it.en.name}</label>`).join("");
 renderSaved();
 show("s-setup");
 </script>

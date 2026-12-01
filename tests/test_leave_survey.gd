@@ -27,7 +27,6 @@ func finish_level(index: int) -> void:
 	game._process(0.0)
 	game.elapsed_ui += game.TLX_DELAY_S + 0.1
 	game._process(0.0)
-	if game.screen == "dywa": game._action("dywa_skip")
 
 func button_ids() -> Array:
 	game.hud.queue_redraw()

@@ -69,6 +69,7 @@ canvas#dywa { width: 100%; height: 420px; display: block; border-radius: 8px; ba
 .item .hint { font-size: 14px; color: var(--ink2); margin-bottom: 10px; }
 .scale { position: relative; height: 54px; touch-action: none; cursor: pointer; }
 .scale .track { position: absolute; left: 0; right: 0; top: 20px; height: 6px; border-radius: 3px; background: var(--line); }
+.scale .tick { position: absolute; top: 14px; height: 18px; width: 1px; background: var(--muted); opacity: .65; }
 .scale .opt { position: absolute; top: 8px; height: 30px; width: 2px; background: var(--accent); }
 .scale .thumb { position: absolute; top: 11px; width: 24px; height: 24px; margin-left: -12px; border-radius: 50%;
   background: var(--accent); border: 3px solid var(--panel); box-shadow: 0 0 0 1px var(--accent); }
@@ -118,7 +119,15 @@ table.saved th, table.saved td { text-align: left; padding: 6px 8px; border-top:
   <!-- DYWA -->
   <section class="panel hidden" id="s-dywa">
     <h2>How did your workload change during the level?</h2>
-    <p id="dywa-instr-1">Draw one line from left to right that shows your mental workload over the whole level. Left is the start of the level, right is the end. The middle line is your optimal workload. There are no right or wrong answers; draw what you experienced.</p>
+    <p id="dywa-instr-1">Draw one line from left to right that shows your mental workload over the whole level. Left is the start of the level, right is the end. The dashed middle line is your optimal workload; light lines mark Very low and Very high. There are no right or wrong answers; draw what you experienced.</p>
+    <div class="note" style="display:flex;gap:12px;align-items:center;margin-bottom:10px;padding:8px 12px;border:1px solid var(--line);border-radius:8px">
+      <svg width="130" height="44" viewBox="0 0 130 44" aria-hidden="true" style="flex:none;border-radius:4px;background:var(--bg)">
+        <line x1="4" y1="22" x2="126" y2="22" stroke="currentColor" stroke-dasharray="4 3" opacity="0.5"/>
+        <polyline fill="none" stroke="var(--curve)" stroke-width="2" points="4,32 34,24 68,10 98,25 126,20"/>
+        <circle cx="68" cy="6" r="3" fill="var(--mark)"/>
+      </svg>
+      <span><strong>Generic example:</strong> draw one continuous line from Start to End, then click <em>Next: mark events</em> to note moments where your workload changed.</span>
+    </div>
     <div class="dywa-wrap" id="dywa-wrap">
       <canvas id="dywa" aria-label="Workload curve drawing area" role="img"></canvas>
     </div>
@@ -140,16 +149,18 @@ table.saved th, table.saved td { text-align: left; padding: 6px 8px; border-top:
         <button class="chip" data-dir="up" aria-pressed="false">went up</button>
         <button class="chip" data-dir="down" aria-pressed="false">went down</button>
       </div>
-      <div class="chips" id="pop-cats"></div>
-      <label class="field">In your own words (optional)<input type="text" id="pop-text" maxlength="160"></label>
+      <label class="field">What caused this change? (in your own words)<input type="text" id="pop-text" maxlength="160"></label>
       <div class="row" style="margin-top:10px"><button class="primary" id="pop-save">Add</button><button id="pop-cancel">Cancel</button></div>
     </div>
   </section>
 
   <!-- DLR-WAT -->
   <section class="panel hidden" id="s-wat">
-    <h2>How was your workload in this level?</h2>
-    <p>For each scale, click or tap where your experience was. The middle mark is your personal optimum: neither too little nor too much. Left of it means less than optimal (underload), right of it means more than optimal (overload).</p>
+    <div class="row" style="justify-content:space-between">
+      <h2 id="wat-heading">How was your workload in this level?</h2>
+      <button type="button" id="wat-lang-btn">Language: EN / DE</button>
+    </div>
+    <p id="wat-instr">For each scale, click or tap where your experience was. Tick marks divide each scale evenly into smaller units; the middle mark is your personal optimum (left = underload, right = overload).</p>
     <div id="wat-items"></div>
     <p class="error" id="wat-error" role="alert"></p>
     <div class="row"><button class="primary" id="wat-done">Done</button></div>
@@ -191,15 +202,16 @@ const DYWA_CATEGORIES = [
 ];
 // DLR-WAT: eight scales (Brandenburger, Dressler & Grippenkoven; Grippenkoven & Brandenburger 2018).
 // 0-200 with 100 = personal optimum; frustration 100-200 (100 = none); task accomplishment 0-100 (100 = full).
+let watLang = "en";
 const WAT_ITEMS = [
-  {id: "information_intake", name: "Information intake", q: "Taking in information", hint: "Watching the map, the calls, your crews and listening to your team.", min: 0, max: 200, mental: true},
-  {id: "knowledge_retrieval", name: "Knowledge retrieval", q: "Recalling what you know", hint: "Remembering the rules, which crew fits which call, routes and what teammates said.", min: 0, max: 200, mental: true},
-  {id: "decision_making", name: "Decision making", q: "Making decisions", hint: "Choosing which call to handle and which crew to send.", min: 0, max: 200, mental: true},
-  {id: "motor_physical", name: "Motor and physical", q: "Physical actions", hint: "Moving the mouse, clicking and using the keyboard.", min: 0, max: 200},
-  {id: "temporal", name: "Temporal", q: "Time pressure", hint: "How much time you had for your tasks.", min: 0, max: 200},
-  {id: "effort", name: "Effort", q: "Effort", hint: "How hard you had to work to do the task.", min: 0, max: 200},
-  {id: "frustration", name: "Frustration", q: "Frustration", hint: "How irritated, stressed or annoyed you felt.", min: 100, max: 200, left: "No frustration", right: "Maximal frustration"},
-  {id: "task_accomplishment", name: "Task accomplishment", q: "Task accomplishment", hint: "How well you accomplished the task.", min: 0, max: 100, left: "Not at all", right: "Completely"}
+  {id: "information_intake", q: "Information intake", hint: "Watching the map, the calls, your crews and listening to your team.", left: "Underload", mid: "Optimal", right: "Overload", de: {q: "Informationsaufnahme", hint: "Karte, Einsätze und Teams im Blick behalten und zuhören.", left: "Unterbeansprucht", mid: "Optimal", right: "Überbeansprucht"}, min: 0, max: 200, mental: true},
+  {id: "knowledge_retrieval", q: "Knowledge retrieval", hint: "Remembering the rules, which crew fits which call, routes and what teammates said.", left: "Underload", mid: "Optimal", right: "Overload", de: {q: "Wissensabruf", hint: "Regeln, passende Einheiten, Routen und Absprachen erinnern.", left: "Unterbeansprucht", mid: "Optimal", right: "Überbeansprucht"}, min: 0, max: 200, mental: true},
+  {id: "decision_making", q: "Decision making", hint: "Choosing which call to handle and which crew to send.", left: "Underload", mid: "Optimal", right: "Overload", de: {q: "Entscheidungsfindung", hint: "Entscheiden, welcher Einsatz Vorrang hat und welche Einheit fährt.", left: "Unterbeansprucht", mid: "Optimal", right: "Überbeansprucht"}, min: 0, max: 200, mental: true},
+  {id: "motor_physical", q: "Motor and physical demand", hint: "Moving the mouse, clicking and using the keyboard.", left: "Underload", mid: "Optimal", right: "Overload", de: {q: "Motorische Beanspruchung", hint: "Mausbewegungen, Klicks und Tastatureingaben.", left: "Unterbeansprucht", mid: "Optimal", right: "Überbeansprucht"}, min: 0, max: 200},
+  {id: "temporal", q: "Temporal demand", hint: "How much time pressure you experienced for your tasks.", left: "Underload", mid: "Optimal", right: "Overload", de: {q: "Zeitliche Beanspruchung", hint: "Wie viel Zeitdruck Sie bei Ihren Aufgaben erlebt haben.", left: "unterbeansprucht", mid: "optimal", right: "überbeansprucht"}, min: 0, max: 200},
+  {id: "effort", q: "Effort", hint: "How hard you had to work to accomplish the task.", left: "Too little", mid: "Optimal", right: "Too much", de: {q: "Anstrengung", hint: "Wie sehr Sie sich anstrengen mussten, um die Aufgabe zu bewältigen.", left: "Zu wenig", mid: "Optimal", right: "Zu viel"}, min: 0, max: 200},
+  {id: "frustration", q: "Frustration", hint: "How irritated, stressed or annoyed you felt.", left: "No frustration", mid: "", right: "Maximal frustration", de: {q: "Frustration", hint: "Wie gereizt, gestresst oder verärgert Sie waren.", left: "Keine Frustration", mid: "", right: "Maximale Frustration"}, min: 100, max: 200},
+  {id: "task_accomplishment", q: "Task accomplishment", hint: "How well you accomplished the task.", left: "Not at all", mid: "", right: "Completely", de: {q: "Aufgabenerfüllung", hint: "Wie gut Sie Ihre Aufgaben erfüllt haben.", left: "Gar nicht", mid: "", right: "Vollständig"}, min: 0, max: 100}
 ];
 const STORE_KEY = "beaconbay.questionnaires.v1";
 
@@ -288,11 +300,8 @@ function render() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   ctx.clearRect(0, 0, w, h);
   ctx.font = "13px system-ui, -apple-system, Segoe UI, sans-serif";
-  // optimal band and grid
+  // optimal dashed line and light horizontal grid (no shaded band)
   const [, yOpt] = toXY(0, DYWA_OPT);
-  ctx.fillStyle = css("--opt");
-  const [, yBandTop] = toXY(0, DYWA_OPT + 0.25), [, yBandBot] = toXY(0, DYWA_OPT - 0.25);
-  ctx.fillRect(r.x, yBandTop, r.w, yBandBot - yBandTop);
   ctx.strokeStyle = css("--line"); ctx.lineWidth = 1;
   for (let v = DYWA_MIN; v <= DYWA_MAX; v++) { const [, y] = toXY(0, v); ctx.beginPath(); ctx.moveTo(r.x, y); ctx.lineTo(r.x + r.w, y); ctx.stroke(); }
   ctx.strokeStyle = css("--accent"); ctx.setLineDash([6, 5]); ctx.beginPath(); ctx.moveTo(r.x, yOpt); ctx.lineTo(r.x + r.w, yOpt); ctx.stroke(); ctx.setLineDash([]);
@@ -384,9 +393,7 @@ $("dywa-to-events").addEventListener("click", () => {
   canvas.style.cursor = "pointer";
 });
 
-function buildChips() {
-  $("pop-cats").innerHTML = DYWA_CATEGORIES.map(c => `<button class="chip" data-cat="${c}" aria-pressed="false">${c}</button>`).join("");
-}
+function buildChips() { /* Pilot mode: free-text only per Anja */ }
 document.addEventListener("click", (ev) => {
   const chip = ev.target.closest(".chip");
   if (!chip || !$("popover").contains(chip)) return;
@@ -419,7 +426,7 @@ $("pop-cancel").addEventListener("click", closePopover);
 $("pop-save").addEventListener("click", () => {
   if (!pending) return;
   const dir = [...$("popover").querySelectorAll("[data-dir]")].find(c => c.getAttribute("aria-pressed") === "true");
-  const cats = [...$("popover").querySelectorAll("[data-cat]")].filter(c => c.getAttribute("aria-pressed") === "true").map(c => c.dataset.cat);
+  const cats = [];
   annotations.push({...pending, time_s: Math.round(pending.progress * setup.duration * 10) / 10,
     direction: dir ? dir.dataset.dir : null, categories: cats, text: $("pop-text").value.trim()});
   annotations.sort((a, b) => a.progress - b.progress);
@@ -462,18 +469,32 @@ function round3(v) { return Math.round(v * 1000) / 1000; }
 
 // ---------------------------------------------------------------- DLR-WAT
 const watValues = {};
-function startWat() {
-  for (const k in watValues) delete watValues[k];
+function renderWatItems() {
+  $("wat-heading").textContent = watLang === "de" ? "Wie war Ihre Beanspruchung in diesem Level?" : "How was your workload in this level?";
+  $("wat-instr").textContent = watLang === "de"
+    ? "Klicken Sie auf jeder unterteilten Skala dorthin, wo Ihr Erleben lag. Die Teilstriche unterteilen die Skala gleichmäßig; die Mitte ist Ihr persönliches Optimum."
+    : "For each scale, click or tap where your experience was. Tick marks divide each scale evenly into smaller units; the middle mark is your personal optimum (left = underload, right = overload).";
   $("wat-items").innerHTML = WAT_ITEMS.map(it => {
+    const c = watLang === "de" ? it.de : it;
     const optimum = it.min === 0 && it.max === 200;
-    return `<div class="item"><div class="q">${it.q}</div><div class="hint">${it.hint}</div>
-      <div class="scale unset" id="sc-${it.id}" tabindex="0" role="slider" aria-label="${it.q}" aria-valuemin="${it.min}" aria-valuemax="${it.max}" aria-valuetext="not answered">
-        <div class="track"></div>${optimum ? '<div class="opt" style="left:50%"></div><div class="mid" style="left:50%">Optimum</div>' : ""}
-        <div class="thumb"></div>
-        <div class="ends"><span>${it.left || "Maximal underload"}</span><span>${it.right || "Maximal overload"}</span></div>
+    const divs = (it.max - it.min) === 200 ? 20 : 10;
+    const ticks = Array.from({length: divs + 1}, (_, t) => `<div class="tick" style="left:${t / divs * 100}%"></div>`).join("");
+    const val = watValues[it.id];
+    const unset = val === undefined ? "unset" : "";
+    const leftPct = val === undefined ? 50 : ((val - it.min) / (it.max - it.min) * 100);
+    return `<div class="item"><div class="q">${c.q}</div><div class="hint">${c.hint}</div>
+      <div class="scale ${unset}" id="sc-${it.id}" tabindex="0" role="slider" aria-label="${c.q}" aria-valuemin="${it.min}" aria-valuemax="${it.max}" aria-valuetext="${val ?? "not answered"}">
+        <div class="track"></div>${ticks}${optimum ? `<div class="opt" style="left:50%"></div><div class="mid" style="left:50%">${c.mid}</div>` : ""}
+        <div class="thumb" style="left:${leftPct}%"></div>
+        <div class="ends"><span>${c.left}</span><span>${c.right}</span></div>
       </div></div>`;
   }).join("");
   for (const it of WAT_ITEMS) bindScale(it);
+}
+$("wat-lang-btn").addEventListener("click", () => { watLang = watLang === "en" ? "de" : "en"; renderWatItems(); });
+function startWat() {
+  for (const k in watValues) delete watValues[k];
+  renderWatItems();
   show("s-wat");
 }
 function bindScale(it) {

@@ -24,12 +24,16 @@ const ROW_HEIGHT := 150.0
 var sliders: Dictionary = {}
 var _touched: Dictionary = {}
 var _values: Dictionary = {}
+var _empty_icon: ImageTexture
 
 func build() -> void:
 	position = Vector2(80, 300)
 	size = Vector2(2 * COLUMN_WIDTH + COLUMN_GAP, 3 * ROW_HEIGHT)
 	z_index = 20
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var img := Image.create(1, 1, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_empty_icon = ImageTexture.create_from_image(img)
 	for i in range(SCALES.size()):
 		var scale: Dictionary = SCALES[i]
 		var column := i / 3
@@ -67,6 +71,8 @@ func reset() -> void:
 	for id in sliders:
 		sliders[id].set_value_no_signal(50)
 		sliders[id].modulate = Color(1, 1, 1, 0.45)
+		sliders[id].add_theme_icon_override("grabber", _empty_icon)
+		sliders[id].add_theme_icon_override("grabber_highlight", _empty_icon)
 		var label: Label = get_node_or_null("value_" + str(id))
 		if label != null: label.text = "—"
 	changed.emit()
@@ -97,6 +103,8 @@ func _moved(value: float, id: String) -> void:
 	_touched[id] = true
 	_values[id] = int(round(value))
 	sliders[id].modulate = Color.WHITE
+	sliders[id].remove_theme_icon_override("grabber")
+	sliders[id].remove_theme_icon_override("grabber_highlight")
 	var label: Label = get_node_or_null("value_" + id)
 	if label != null: label.text = str(int(round(value)))
 	changed.emit()

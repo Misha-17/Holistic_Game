@@ -80,6 +80,14 @@ var tlx_form: Control
 var tlx_source := ""
 var _tlx_started_ms := 0
 var _tlx_offered_key := ""
+var dywa_form: Control
+var wat_form: Control
+var survey_lang := "en"
+var study_group_order := 0
+var _level_survey_offered_key := ""
+var _level_survey_started_ms := 0
+var _pending_dywa_result: Dictionary = {}
+var _pending_survey_snapshot: Dictionary = {}
 ## 4.11 (Andrei): leaving to the main menu from the results screen first asks
 ## whether to fill in the NASA-TLX, so a session that ends before Level 6 still
 ## gets a survey. leave_prompt shows the question; _leaving_after_tlx is set
@@ -779,16 +787,112 @@ func _note_withdrawal(session: String, key: String, deleted: Array) -> void:
 		"session_id": session, "player_key": key, "text_version": StudyInfo.TEXT_VERSION, "deleted": deleted}))
 	file.close()
 
-# ---------------------------------------------------------------- NASA-TLX
+# ---------------------------------------------- DYWA, DLR-WAT & NASA-TLX
+func _results_survey_key() -> String:
+	return "%s|%d|%d|%d" % [last_capture_session_id, sim.shift_index, roundi(sim.elapsed * 1000.0), sim.rescued]
+
 func _maybe_offer_tlx() -> void:
-	if dedicated_server or tutorial_active or sim.shift_index != TLX_LAST_LEVEL_INDEX: return
-	var key := "%s|%d|%d|%d" % [last_capture_session_id, sim.shift_index, roundi(sim.elapsed * 1000.0), sim.rescued]
-	if key == _tlx_offered_key: return
-	_tlx_offered_key = key
-	_open_tlx("after_last_level")
+	if dedicated_server or tutorial_active or BeaconCampaign.is_practice(sim.shift_index): return
+	var key := _results_survey_key()
+	if key != _level_survey_offered_key:
+		_level_survey_offered_key = key
+		_open_level_questionnaires()
+		return
+	if sim.shift_index == TLX_LAST_LEVEL_INDEX and key != _tlx_offered_key:
+		_tlx_offered_key = key
+		_open_tlx("after_last_level")
+
+func _open_level_questionnaires() -> void:
+	if screen not in ["dywa", "wat", "tlx"]: previous_screen = screen
+	_level_survey_started_ms = Time.get_ticks_msec()
+	_pending_dywa_result.clear()
+	dywa_form.reset(sim.duration if sim.duration > 0.0 else BeaconCampaign.SHIFT_SECONDS)
+	wat_form.set_language(survey_lang)
+	wat_form.reset()
+	screen = "dywa"
+	_update_visibility()
+
+func _finish_level_questionnaires() -> void:
+	var key := _results_survey_key()
+	if sim.shift_index == TLX_LAST_LEVEL_INDEX and key != _tlx_offered_key and previous_screen == "results":
+		_tlx_offered_key = key
+		_open_tlx("after_last_level")
+		return
+	_return_from_survey()
+
+func _return_from_survey() -> void:
+	screen = previous_screen if previous_screen in ["title", "results"] else "title"
+	_update_visibility()
+	if not _pending_survey_snapshot.is_empty():
+		var snap := _pending_survey_snapshot
+		_pending_survey_snapshot = {}
+		_receive_snapshot(snap)
+
+func _draw_dywa_screen() -> void:
+	var lvl := BeaconCampaign.level_number(sim.shift_index)
+	_draw_page_header("", "STUDY QUESTIONNAIRE (1/2) · DYWA WORKLOAD CURVE · LEVEL %d" % lvl)
+	_text("How did your workload change during Level %d?" % lvl, Vector2(80, 126), 30, CREAM)
+	_wrap("Draw one continuous line from Start (left) to End (right). The dashed line marks your optimal workload; light lines mark Very low and Very high. Then click NEXT to mark moments where workload changed.", Vector2(80, 162), 1280, 15, CREAM, 22)
+	if not _pending_survey_snapshot.is_empty(): _text("Your team is waiting at the next briefing — finish your survey first.", Vector2(80, 774), 13, GOLD)
+	_button("dywa_skip", "SKIP LEVEL SURVEY", Rect2(80, 790, 230, 48), PANEL_LIGHT, MUTED, 14)
+	_button("dywa_clear", "CLEAR & REDRAW", Rect2(324, 790, 220, 48), PANEL_LIGHT, CREAM, 14)
+	if dywa_form.annotating and not dywa_form.annotations.is_empty():
+		_button("dywa_undo_event", "REMOVE LAST EVENT", Rect2(558, 790, 230, 48), PANEL_LIGHT, CORAL, 14)
+	if not dywa_form.has_valid_curve():
+		_panel(Rect2(1040, 790, 320, 48), Color(PANEL, 0.6))
+		_text("Draw from Start to End", Vector2(1105, 820), 15, MUTED)
+	elif not dywa_form.annotating:
+		_button("dywa_events", "NEXT: MARK EVENTS  >", Rect2(1040, 790, 320, 48), TEAL, INK, 15)
+	else:
+		_button("dywa_done", "CONTINUE TO SCALES  >", Rect2(1040, 790, 320, 48), TEAL, INK, 15)
+
+func _draw_wat_screen() -> void:
+	var lvl := BeaconCampaign.level_number(sim.shift_index)
+	_draw_page_header("", "STUDY QUESTIONNAIRE (2/2) · DLR-WAT · LEVEL %d" % lvl)
+	_button("wat_lang", "LANGUAGE: EN" if survey_lang == "en" else "SPRACHE: DE", Rect2(1200, 84, 160, 36), PANEL_LIGHT, TEAL, 13)
+	var title := "How was your workload in this level?" if survey_lang == "en" else "Wie war Ihre Beanspruchung in diesem Level?"
+	var instr := "Click or drag on each ticked scale to mark your experience. Tick marks divide each scale into smaller units; the center mark is your personal optimum (left = underload, right = overload)." if survey_lang == "en" else "Klicken Sie auf jeder unterteilten Skala dorthin, wo Ihr Erleben lag. Die Teilstriche unterteilen die Skala gleichmäßig; die Mitte ist Ihr persönliches Optimum."
+	_text(title, Vector2(80, 126), 30, CREAM)
+	_wrap(instr, Vector2(80, 162), 1280, 15, CREAM, 22)
+	if not _pending_survey_snapshot.is_empty(): _text("Your team is waiting at the next briefing — finish your survey first.", Vector2(80, 774), 13, GOLD)
+	_button("wat_back", "<  BACK TO CURVE", Rect2(80, 790, 240, 48), PANEL_LIGHT, CREAM, 14)
+	_button("dywa_skip", "SKIP LEVEL SURVEY", Rect2(334, 790, 230, 48), PANEL_LIGHT, MUTED, 14)
+	if wat_form.all_answered():
+		_button("wat_submit", "SAVE LEVEL ANSWERS", Rect2(1040, 790, 320, 48), TEAL, INK, 15)
+	else:
+		_panel(Rect2(1040, 790, 320, 48), Color(PANEL, 0.6))
+		_text("Answered %d / 8" % wat_form.answered_count(), Vector2(1135, 820), 15, MUTED)
+
+func _submit_level_questionnaires() -> void:
+	if not wat_form.all_answered(): return
+	var session := _tlx_session()
+	var depts: Array = network.departments_for()
+	var lvl_num := BeaconCampaign.level_number(sim.shift_index)
+	var record := {"schema": "beacon-bay-questionnaire-v1", "participant_id": _my_player_name(),
+		"player_key": _my_player_key(), "peer_id": multiplayer.get_unique_id() if network.active else 1,
+		"role": "+".join(depts) if not depts.is_empty() else "fire", "departments": depts,
+		"level_number": lvl_num, "study_group_order": study_group_order + 1,
+		"capture_session_id": session if not session.is_empty() else null,
+		"level_run_id": shared_level_run_id if not shared_level_run_id.is_empty() else null,
+		"dywa": _pending_dywa_result if not _pending_dywa_result.is_empty() else dywa_form.answers(),
+		"dlr_wat": wat_form.answers(),
+		"seconds_to_complete": snappedf((Time.get_ticks_msec() - _level_survey_started_ms) / 1000.0, 0.1),
+		"completed_utc": Time.get_datetime_string_from_system(true),
+		"completed_unix_ms": int(Time.get_unix_time_from_system() * 1000.0)}
+	var folder := "user://research/%s" % (session.validate_filename() if not session.is_empty() else "no_session")
+	DirAccess.make_dir_recursive_absolute(folder)
+	var path := folder.path_join(StudyFiles.free_name(folder, "%s_level-%d_questionnaire" % [StudyFiles.label(_my_player_name()), lvl_num], "json"))
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		_toast("Could not save the questionnaire on this computer.")
+		return
+	file.store_string(JSON.stringify(record, "\t"))
+	file.close()
+	_toast("Level %d questionnaire saved." % lvl_num)
+	_finish_level_questionnaires()
 
 func _open_tlx(source: String) -> void:
-	if screen != "tlx": previous_screen = screen
+	if screen not in ["tlx", "dywa", "wat"]: previous_screen = screen
 	tlx_source = source
 	_tlx_started_ms = Time.get_ticks_msec()
 	tlx_form.reset()
@@ -799,8 +903,7 @@ func _close_tlx() -> void:
 	if _leaving_after_tlx:
 		_leave_to_title()
 		return
-	screen = previous_screen if previous_screen in ["title", "results"] else "title"
-	_update_visibility()
+	_return_from_survey()
 
 func _tlx_session() -> String:
 	return capture_session_id if not capture_session_id.is_empty() else last_capture_session_id
@@ -984,6 +1087,7 @@ func _stop_capture() -> void:
 	_pending_results_snapshot.clear()
 	_announced_remote_runs.clear()
 	_pending_transition_snapshot.clear()
+	_pending_survey_snapshot.clear()
 
 func _voice_recording_changed(active: bool, path: String) -> void:
 	if research != null: research.log_event("voice_recording", {"active": active, "path": path, "shift_elapsed_s": sim.elapsed})
@@ -1244,6 +1348,14 @@ func _ready() -> void:
 	add_child(tlx_form)
 	tlx_form.build()
 	tlx_form.visible = false
+	dywa_form = preload("res://scripts/dywa_form.gd").new()
+	add_child(dywa_form)
+	dywa_form.build()
+	dywa_form.visible = false
+	wat_form = preload("res://scripts/dlr_wat_form.gd").new()
+	add_child(wat_form)
+	wat_form.build()
+	wat_form.visible = false
 	last_capture_session_id = _read_last_session_id()
 	voice.voice_error.connect(_toast)
 	voice.recording_changed.connect(_voice_recording_changed)
@@ -1519,6 +1631,8 @@ func _update_visibility() -> void:
 	if show_devices and not device_pickers.visible: device_pickers.refresh() # new headset plugged in meanwhile
 	device_pickers.visible = show_devices
 	if tlx_form != null: tlx_form.visible = screen == "tlx"
+	if dywa_form != null: dywa_form.visible = screen == "dywa"
+	if wat_form != null: wat_form.visible = screen == "wat"
 
 func _draw_all(canvas: CanvasItem) -> void:
 	cv = canvas
@@ -1530,6 +1644,8 @@ func _draw_all(canvas: CanvasItem) -> void:
 		"lobby": _draw_lobby()
 		"settings": _draw_settings()
 		"tlx": _draw_tlx()
+		"dywa": _draw_dywa_screen()
+		"wat": _draw_wat_screen()
 		"study_info": _draw_study_info()
 		"game", "pause", "results", "help":
 			_draw_game()
@@ -2201,6 +2317,7 @@ func _draw_lobby() -> void:
 	_button("leave_lobby","<  BACK",Rect2(80,91,125,38),PANEL,CREAM,14)
 	_text("SWAP exchanges your departments with that player before the next level.",Vector2(400,754),16,MUTED)
 	_button("lobby_settings", "VOICE & RECORDINGS", Rect2(400, 780, 300, 45), PANEL_LIGHT, TEAL, 14)
+	_button("cycle_group_order", StudyCounterbalance.label(study_group_order), Rect2(716, 780, 324, 45), PANEL_LIGHT, GOLD, 12)
 
 # Co-op level picker: every level is open in co-op, so a team can play any scenario.
 func _draw_level_picker(origin: Vector2) -> void:
@@ -2348,6 +2465,9 @@ func _draw_settings() -> void:
 			if _can_withdraw(): _button("withdraw_open","WITHDRAW MY DATA",Rect2(SETTINGS_COL[1] + study_w + 12.0, study_y, study_w, 48),PANEL_LIGHT,CORAL,15)
 			else: _wrap("Nothing recorded to withdraw in this session." if _withdrawn_session != _tlx_session() or _tlx_session().is_empty() else "Your data from the last session was withdrawn.", Vector2(SETTINGS_COL[1] + study_w + 24.0, study_y + 20), study_w - 20, 13, MUTED, 18)
 			var check_y: float = voice_y + 2 * SETTINGS_STEP + 30
+			var order_y: float = voice_y + SETTINGS_STEP + 18
+			_settings_heading("LEVEL COUNTERBALANCING", 0, order_y)
+			_button("cycle_group_order", StudyCounterbalance.label(study_group_order), Rect2(SETTINGS_COL[0], order_y, SETTINGS_CARD.x, 52), PANEL_LIGHT, GOLD, 15)
 			_settings_heading("STUDY PC", 0, check_y)
 			_button("pc_check_run", "CHECK THIS STUDY PC", Rect2(SETTINGS_COL[0], check_y, SETTINGS_CARD.x, 56), PANEL_LIGHT, TEAL, 16)
 			if not pc_check.is_empty():
@@ -2503,6 +2623,8 @@ func _draw_results() -> void:
 	_text(_study_footer(),o+Vector2(m,panel.size.y - 25),13,MUTED)
 	if research_enabled or voice.recording_enabled:
 		_button("open_data", "OPEN RECORDINGS", Rect2(o + Vector2(panel.size.x - m - 240, panel.size.y - 50), Vector2(240, 36)), PANEL_LIGHT, TEAL, 14)
+	elif not BeaconCampaign.is_practice(sim.shift_index):
+		_button("level_survey_open", "LEVEL SURVEY", Rect2(o + Vector2(panel.size.x - m - 200, panel.size.y - 50), Vector2(200, 36)), PANEL_LIGHT, GOLD, 14)
 	if network.active: _draw_role_picker(Rect2(Vector2(panel.end.x + RESULTS_GAP, panel.position.y), Vector2(ROLES_WIDTH, panel.size.y)))
 
 func _draw_page_header(title: String, eyebrow: String) -> void:
@@ -2670,6 +2792,14 @@ func _input(event: InputEvent) -> void:
 		if ip_input.has_focus() or name_input.has_focus():
 			if event.keycode == KEY_ENTER: _action("join")
 			return
+		if screen == "dywa" and dywa_form != null and dywa_form.popup_open():
+			if event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
+				dywa_form.confirm_popup()
+				get_viewport().set_input_as_handled()
+			elif event.keycode == KEY_ESCAPE:
+				dywa_form.cancel_popup()
+				get_viewport().set_input_as_handled()
+			return
 		match event.keycode:
 			KEY_F3:
 				show_perf = not show_perf
@@ -2684,6 +2814,8 @@ func _input(event: InputEvent) -> void:
 				elif screen in ["pause","help"]: _action("unpause")
 				elif screen=="settings": _action("settings_back")
 				elif screen=="tlx": _action("tlx_later")
+				elif screen=="dywa": _action("dywa_skip")
+				elif screen=="wat": _action("wat_back")
 				elif screen in ["campaign","upgrades","lobby"]: _action("title")
 			KEY_ENTER:
 				if screen=="title": _action("play")
@@ -2843,6 +2975,25 @@ func _action(id: String) -> void:
 		"tlx_title": _open_tlx("title_button")
 		"tlx_submit": _submit_tlx()
 		"tlx_later": _close_tlx()
+		"level_survey_open": _open_level_questionnaires()
+		"dywa_clear": dywa_form.reset(sim.duration if sim.duration > 0.0 else BeaconCampaign.SHIFT_SECONDS)
+		"dywa_events": dywa_form.enter_annotation_mode()
+		"dywa_undo_event": dywa_form.remove_last_annotation()
+		"dywa_done":
+			_pending_dywa_result = dywa_form.answers()
+			screen = "wat"
+			_update_visibility()
+		"dywa_skip": _finish_level_questionnaires()
+		"wat_back":
+			screen = "dywa"
+			_update_visibility()
+		"wat_lang":
+			survey_lang = "de" if survey_lang == "en" else "en"
+			wat_form.set_language(survey_lang)
+		"wat_submit": _submit_level_questionnaires()
+		"cycle_group_order":
+			study_group_order = (study_group_order + 1) % StudyCounterbalance.ORDERS.size()
+			_toast(StudyCounterbalance.label(study_group_order))
 		"settings_back": screen=previous_screen; _save_progress(screen=="pause")
 		"pause_settings": previous_screen="pause"; screen="settings"
 		"quit":
@@ -2867,11 +3018,15 @@ func _action(id: String) -> void:
 			ip_input.release_focus()
 			_toast(network.status)
 		"host_start":
+			var next_coop := StudyCounterbalance.next_shift(sim.shift_index, study_group_order) if sim.won else sim.shift_index
 			if network.dedicated:
-				# From the lobby the chosen level starts; from results: next shift / play again.
-				network.send_command("start_shift", {"shift": lobby_level} if screen == "lobby" else {})
+				if screen == "lobby": network.send_command("start_shift", {"shift": lobby_level})
+				elif sim.won and next_coop >= 0: network.send_command("start_shift", {"shift": next_coop})
+				else: network.send_command("start_shift", {})
 			else:
-				_begin_shift(lobby_level if screen == "lobby" else (0 if BeaconCampaign.is_practice(sim.shift_index) else unlocked))
+				if screen == "lobby": _begin_shift(lobby_level)
+				elif next_coop >= 0: _begin_shift(next_coop)
+				else: screen = "lobby"
 		"leave_lobby":
 			if screen=="results": _submit_rating()
 			_leave_network()
@@ -2894,8 +3049,9 @@ func _action(id: String) -> void:
 		"resume": _resume_shift()
 		"results_continue":
 			_submit_rating()
+			var next_solo := StudyCounterbalance.next_shift(sim.shift_index, study_group_order)
 			if BeaconCampaign.is_practice(sim.shift_index): _begin_shift(0)
-			elif sim.won and sim.shift_index<5: _begin_shift(sim.shift_index+1)
+			elif sim.won and next_solo >= 0: _begin_shift(next_solo)
 			elif sim.won: screen="campaign"
 			else: _begin_shift(sim.shift_index)
 		"results_levels":
@@ -3470,6 +3626,9 @@ func _receive_snapshot(data: Dictionary) -> void:
 	if network.hosting: return
 	if _leaving_after_tlx: return # on the way out: the next level does not pull this player in
 	var next_screen:=str(data.get("screen","game"))
+	if screen in ["dywa", "wat", "tlx"] and next_screen == "game":
+		_pending_survey_snapshot = data.duplicate(true)
+		return
 	var incoming_run := str(data.get("level_run_id", ""))
 	if network.active and next_screen == "game" and not capture_run_id.is_empty() and not incoming_run.is_empty() and incoming_run != capture_run_id and not _announced_remote_runs.has(incoming_run):
 		_pending_transition_snapshot = data.duplicate(true)
@@ -3521,7 +3680,7 @@ func _receive_snapshot(data: Dictionary) -> void:
 		if not (screen == "settings" and previous_screen == "lobby"): screen = "lobby"
 	elif next_screen == "results" and screen == "settings" and previous_screen == "results":
 		pass # A guest's settings opened from the results screen stay open until BACK.
-	elif next_screen == "results" and screen == "tlx":
+	elif next_screen == "results" and screen in ["tlx", "dywa", "wat"]:
 		pass # A guest's survey stays open while the host shows results.
 	elif next_screen in ["game","pause","results","help"]:
 		if next_screen != "game" or not keep_menu: screen=next_screen
